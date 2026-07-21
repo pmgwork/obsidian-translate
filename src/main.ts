@@ -7,6 +7,7 @@ import { createDefaultSettings, getEffectiveTargetLanguage, mergeSettings, type 
 import { TranslateViewSettingTab } from "./settings-tab";
 import { TranslationView } from "./translation-view";
 import type { ProviderConfig, ProviderId } from "./types";
+import { isMarkdownPath } from "./utils/path";
 
 interface AppWithSetting extends App {
   setting: {
@@ -47,7 +48,7 @@ export default class TranslateViewPlugin extends Plugin {
     });
 
     this.registerEvent(this.app.workspace.on("file-open", file => {
-      if (file) this.syncTranslationViews(file);
+      if (file && isMarkdownPath(file.path)) this.syncTranslationViews(file);
     }));
     this.registerEvent(this.app.workspace.on("active-leaf-change", leaf => {
       if (!(leaf?.view instanceof MarkdownView) || !leaf.view.file) return;
@@ -122,7 +123,8 @@ export default class TranslateViewPlugin extends Plugin {
   }
 
   private activeMarkdownFile(): TFile | null {
-    return this.app.workspace.getActiveViewOfType(MarkdownView)?.file ?? this.app.workspace.getActiveFile();
+    const file = this.app.workspace.getActiveViewOfType(MarkdownView)?.file ?? this.app.workspace.getActiveFile();
+    return file && isMarkdownPath(file.path) ? file : null;
   }
 
   private async openTranslation(file: TFile): Promise<void> {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { PlaceholderIntegrityError, protectMarkdown, restoreMarkdown, validatePlaceholders } from "../src/markdown/protect";
+import { isMarkdownPath } from "../src/utils/path";
 
 describe("Markdown protection", () => {
   it("preserves structural and non-translatable content while leaving prose visible", () => {
@@ -46,5 +47,36 @@ console.log("do not translate");
     expect(tokens).toHaveLength(2);
     expect(() => restoreMarkdown(protectedMarkdown.text.replace(tokens[0] ?? "", ""), protectedMarkdown)).toThrow(PlaceholderIntegrityError);
     expect(() => validatePlaceholders(protectedMarkdown.text, protectedMarkdown.text.replace(tokens[0] ?? "", tokens[1] ?? ""), protectedMarkdown.nonce)).toThrow(PlaceholderIntegrityError);
+  });
+
+  it("preserves indented and variably closed fences, display math, and complex code spans", () => {
+    const source = `Before
+
+   \`\`\`\`ts
+const message = "do not translate";
+   \`\`\`\`\`
+
+$$ E = mc^2 $$
+
+Use \`\`code with a \` backtick\`\` here.
+
+   ~~~
+unterminated fenced content`;
+    const protectedMarkdown = protectMarkdown(source);
+
+    expect(protectedMarkdown.text).toContain("Before");
+    expect(protectedMarkdown.text).toContain(" here.");
+    expect(protectedMarkdown.text).not.toContain("do not translate");
+    expect(protectedMarkdown.text).not.toContain("E = mc^2");
+    expect(protectedMarkdown.text).not.toContain("code with a ` backtick");
+    expect(protectedMarkdown.text).not.toContain("unterminated fenced content");
+    expect(restoreMarkdown(protectedMarkdown.text, protectedMarkdown)).toBe(source);
+  });
+
+  it("accepts only Markdown file paths", () => {
+    expect(isMarkdownPath("Notes/example.md")).toBe(true);
+    expect(isMarkdownPath("Notes/EXAMPLE.MD")).toBe(true);
+    expect(isMarkdownPath("attachments/example.pdf")).toBe(false);
+    expect(isMarkdownPath("canvas.canvas")).toBe(false);
   });
 });

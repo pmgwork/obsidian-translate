@@ -6,6 +6,7 @@ import { getEffectiveTargetLanguage } from "./settings";
 import { buildScrollAnchorPoints, interpolateAnchors, type ScrollAnchorPair, type ScrollAnchorPoints } from "./scroll-sync";
 import type { CacheEntry, TranslationViewState } from "./types";
 import { sha256 } from "./utils/hash";
+import { isMarkdownPath } from "./utils/path";
 import { translateMarkdown } from "./translation-engine";
 
 export class TranslationView extends ItemView {
@@ -54,6 +55,7 @@ export class TranslationView extends ItemView {
   }
 
   async showSource(sourcePath: string, translateIfMissing: boolean): Promise<void> {
+    if (!isMarkdownPath(sourcePath)) return;
     this.cancelActiveTranslation();
     this.generation += 1;
     this.sourcePath = sourcePath;
@@ -109,7 +111,7 @@ export class TranslationView extends ItemView {
   private async loadCache(translateIfMissing: boolean): Promise<void> {
     const generation = this.generation;
     const file = this.app.vault.getAbstractFileByPath(this.sourcePath);
-    if (!(file instanceof TFile)) {
+    if (!(file instanceof TFile) || !isMarkdownPath(file.path)) {
       this.sourceMissing = true;
       this.entry = await this.plugin.cache.latest(this.plugin.settings.cacheNamespace, this.sourcePath);
       if (generation === this.generation) this.render();
@@ -129,7 +131,7 @@ export class TranslationView extends ItemView {
   private async translateCurrent(): Promise<void> {
     if (this.translating || this.sourceMissing) return;
     const file = this.app.vault.getAbstractFileByPath(this.sourcePath);
-    if (!(file instanceof TFile)) {
+    if (!(file instanceof TFile) || !isMarkdownPath(file.path)) {
       this.sourceMissing = true;
       this.render();
       return;

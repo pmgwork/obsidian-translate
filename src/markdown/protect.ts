@@ -23,14 +23,14 @@ export function protectMarkdown(markdown: string): ProtectedMarkdown {
 
   let text = markdown;
   text = text.replace(/^---\r?\n[\s\S]*?\r?\n---(?=\r?\n|$)/, protect);
-  text = text.replace(/^(`{3,}|~{3,})[^\n]*\n[\s\S]*?^\1[ \t]*$/gm, protect);
-  text = text.replace(/^\$\$[ \t]*\n[\s\S]*?^\$\$[ \t]*$/gm, protect);
+  text = protectDelimitedBlocks(text, protect);
   text = text.replace(/%%[\s\S]*?%%/g, protect);
   text = text.replace(/^<(?<tag>[A-Za-z][\w-]*)\b[^>]*>[\s\S]*?<\/\k<tag>>[ \t]*$/gm, protect);
   text = text.replace(/!\[\[[^\]]+\]\]/g, protect);
   text = text.replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, (_match, target: string, alias: string) => `[[${protect(target)}|${alias}]]`);
   text = text.replace(/\[\[[^|\]]+\]\]/g, protect);
-  text = text.replace(/`+[^`\n]+`+/g, protect);
+  text = protectCodeSpans(text, protect);
+  text = text.replace(/\$\$(?:\\.|(?!\$\$)[^\r\n])+\$\$/g, protect);
   text = text.replace(/(^|[^$])\$(?!\$)(?:\\.|[^$\n])+\$/g, (match, prefix: string) => `${prefix}${protect(match.slice(prefix.length))}`);
   text = text.replace(/(!?\[[^\]]*\])\(([^)]+)\)/g, (_match, label: string, destination: string) => `${label}(${protect(destination)})`);
   text = text.replace(/<https?:\/\/[^>]+>/gi, protect);
@@ -39,6 +39,84 @@ export function protectMarkdown(markdown: string): ProtectedMarkdown {
   text = text.replace(/<\/?[A-Za-z][^>]*>/g, protect);
 
   return { text, nonce, placeholders };
+}
+
+function protectDelimitedBlocks(text: string, protect: (value: string) => string): string {
+  const lines = text.match(/[^\r\n]*(?:\r\n|\n|$)/g) ?? [];
+  if (lines.at(-1) === "") lines.pop();
+  const output: string[] = [];
+
+  for (let index = 0; index < lines.length;) {
+    const line = lines[index] ?? "";
+    const fence = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+    if (fence?.[1]) {
+      const marker = fence[1].charAt(0);
+      const minimumLength = fence[1].length;
+      let end = index + 1;
+      while (end < lines.length && !isClosingFence(lines[end] ?? "", marker, minimumLength)) end += 1;
+      if (end < lines.length) end += 1;
+      output.push(protect(lines.slice(index, end).join("")));
+      index = end;
+      continue;
+    }
+
+    if (/^ {0,3}\$\$[ \t]*(?:\r?\n|$)/.test(line)) {
+      let end = index + 1;
+      while (end < lines.length && !/^ {0,3}\$\$[ \t]*(?:\r?\n|$)/.test(lines[end] ?? "")) end += 1;
+      if (end < lines.length) {
+        end += 1;
+        output.push(protect(lines.slice(index, end).join("")));
+        index = end;
+        continue;
+      }
+    }
+
+    output.push(line);
+    index += 1;
+  }
+  return output.join("");
+}
+
+function isClosingFence(line: string, marker: string, minimumLength: number): boolean {
+  const match = /^ {0,3}(`+|~+)[ \t]*(?:\r?\n|$)/.exec(line);
+  return Boolean(match?.[1]?.startsWith(marker) && match[1].length >= minimumLength);
+}
+
+function protectCodeSpans(text: string, protect: (value: string) => string): string {
+  const output: string[] = [];
+  let index = 0;
+  while (index < text.length) {
+    const opening = text.indexOf("`", index);
+    if (opening < 0) {
+      output.push(text.slice(index));
+      break;
+    }
+    output.push(text.slice(index, opening));
+    const openingLength = backtickRunLength(text, opening);
+    let closing = opening + openingLength;
+    for (;;) {
+      closing = text.indexOf("`", closing);
+      if (closing < 0) break;
+      const closingLength = backtickRunLength(text, closing);
+      if (closingLength === openingLength) {
+        output.push(protect(text.slice(opening, closing + closingLength)));
+        index = closing + closingLength;
+        break;
+      }
+      closing += closingLength;
+    }
+    if (closing < 0) {
+      output.push(text.slice(opening, opening + openingLength));
+      index = opening + openingLength;
+    }
+  }
+  return output.join("");
+}
+
+function backtickRunLength(text: string, start: number): number {
+  let end = start;
+  while (text[end] === "`") end += 1;
+  return end - start;
 }
 
 export function restoreMarkdown(translated: string, protectedMarkdown: ProtectedMarkdown): string {
@@ -54,7 +132,7 @@ export function restoreMarkdown(translated: string, protectedMarkdown: Protected
 
   let restored = translated;
   for (const [token, original] of placeholders) {
-    restored = restored.replace(token, original);
+    restored = restored.replace(token, () => original);
   }
   return restored;
 }

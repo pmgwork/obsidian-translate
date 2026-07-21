@@ -16,7 +16,7 @@ Translate the active Obsidian note into a cached, read-only split view with Open
 - Stores translations in a device-local IndexedDB cache. Cached translations are not added to the vault or synced.
 - Detects changed notes and settings, then shows the previous translation as stale until you explicitly retranslate.
 - Stores API keys through Obsidian SecretStorage rather than `data.json`.
-- Provides Japanese and English UI text based on the Obsidian locale.
+- Provides a consistent English UI regardless of the Obsidian locale.
 
 ## Supported providers
 
