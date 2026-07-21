@@ -1,0 +1,95 @@
+# Translate View
+
+Translate the active Obsidian note into a cached, read-only split view with OpenAI, Anthropic, Google Gemini, or an OpenAI-compatible API.
+
+> [!IMPORTANT]
+> This plugin sends the body of the note you choose to translate to the configured external API provider. Review that provider's privacy and data-retention terms before use. Translate View has no telemetry and does not operate its own server.
+
+## Features
+
+- Opens the translation beside the source note on desktop and in a new tab on mobile.
+- Preserves frontmatter, code, math, URLs, tags, comments, embeds, and link destinations.
+- Splits long notes on Markdown boundaries and validates protected placeholders before accepting a response.
+- Stores translations in a device-local IndexedDB cache. Cached translations are not added to the vault or synced.
+- Detects changed notes and settings, then shows the previous translation as stale until you explicitly retranslate.
+- Stores API keys through Obsidian SecretStorage rather than `data.json`.
+- Provides Japanese and English UI text based on the Obsidian locale.
+
+## Supported providers
+
+| Provider | Default model | API |
+| --- | --- | --- |
+| OpenAI | `gpt-5-mini` | Responses API |
+| Anthropic | `claude-haiku-4-5-20251001` | Messages API |
+| Google Gemini | `gemini-3.1-flash-lite` | Generate Content API |
+| OpenAI-compatible | User-defined | Chat Completions API |
+
+Model names and endpoints can be changed in the plugin settings. OpenAI-compatible endpoints may be used without an API key for local servers.
+
+## Installation
+
+Translate View requires Obsidian 1.11.4 or later.
+
+### Manual installation
+
+1. Download `main.js`, `manifest.json`, and `styles.css` from a release.
+2. Create `<vault>/.obsidian/plugins/translate-view/`.
+3. Copy the three files into that directory.
+4. Reload Obsidian and enable **Translate View** under **Community plugins**.
+
+### Usage
+
+1. Open **Settings → Translate View**.
+2. Select a provider, model, target language, and a secret containing its API key.
+3. Open a Markdown note.
+4. Run **Translate current note** from the command palette or select the ribbon language icon.
+
+An exact cached translation opens without an API request. If the note, target language, provider, model, endpoint, or translation prompt version changes, the old result is marked stale and is only replaced when you select **Retranslate**.
+
+## Privacy and storage
+
+- Note content is sent only when a new translation or explicit retranslation is requested.
+- Requests go directly from Obsidian to the selected provider.
+- API keys are retrieved from Obsidian SecretStorage and are not written to plugin settings, translation cache, logs, or errors.
+- Translation bodies are stored in IndexedDB under a random vault namespace, with an LRU limit of 100 entries or 50 MiB.
+- Clearing the cache is available in settings. No analytics or telemetry are collected.
+
+## Development
+
+```bash
+npm install
+npm run dev
+```
+
+Validation:
+
+```bash
+npm run validate
+```
+
+The production release assets are `main.js`, `manifest.json`, and `styles.css`.
+
+---
+
+## 日本語
+
+Translate Viewは、開いているObsidianノートをLLM APIで翻訳し、PCでは右分割、モバイルでは新しいタブに読み取り専用で表示するプラグインです。
+
+### 主な機能
+
+- OpenAI、Anthropic、Google Gemini、OpenAI互換APIに対応
+- frontmatter、コード、数式、URL、タグ、コメント、埋め込み、リンク先を保持
+- 長いノートをMarkdown境界で分割して翻訳
+- 翻訳は端末ローカルのIndexedDBへ保存し、Vaultにはファイルを作成しない
+- 原文や設定の変更後は古い翻訳を警告付きで表示し、明示的に再翻訳するまでAPIを呼び出さない
+- APIキーはObsidian SecretStorageで管理
+
+### プライバシー
+
+翻訳を実行したノート本文は、設定した外部APIプロバイダーへ直接送信されます。利用前にプロバイダーのプライバシーおよびデータ保持条件を確認してください。このプラグインにテレメトリーや独自サーバーはありません。
+
+APIキーはプラグイン設定、翻訳キャッシュ、ログ、エラーへ保存されません。翻訳キャッシュは設定画面からすべて削除できます。
+
+## License
+
+[MIT](LICENSE)

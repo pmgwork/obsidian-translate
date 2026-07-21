@@ -1,0 +1,9 @@
+{
+  "id": "translate-view",
+  "name": "Translate View",
+  "version": "0.1.0",
+  "minAppVersion": "1.11.4",
+  "description": "Translate the active note into a cached, read-only split view using your preferred LLM provider.",
+  "author": "yuto",
+  "isDesktopOnly": false
+}
