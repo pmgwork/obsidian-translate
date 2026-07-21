@@ -3,6 +3,7 @@ import type TranslateViewPlugin from "./main";
 import { VIEW_TYPE_TRANSLATION } from "./constants";
 import { t } from "./i18n";
 import { getEffectiveTargetLanguage } from "./settings";
+import { buildScrollAnchorPoints, interpolateAnchors, type ScrollAnchorPair, type ScrollAnchorPoints } from "./scroll-sync";
 import type { CacheEntry, TranslationViewState } from "./types";
 import { sha256 } from "./utils/hash";
 import { translateMarkdown } from "./translation-engine";
@@ -19,6 +20,9 @@ export class TranslationView extends ItemView {
   private abortController: AbortController | null = null;
   private partialRenderTimer: ReturnType<typeof globalThis.setTimeout> | null = null;
   private renderComponent: Component | null = null;
+  private markdownPreviewEl: HTMLElement | null = null;
+  private markdownSizerEl: HTMLElement | null = null;
+  private partialRenderInFlight = false;
 
   constructor(leaf: WorkspaceLeaf, private readonly plugin: TranslateViewPlugin) {
     super(leaf);
@@ -189,6 +193,8 @@ export class TranslationView extends ItemView {
     const container = this.contentEl;
     this.renderComponent?.unload();
     this.renderComponent = null;
+    this.markdownPreviewEl = null;
+    this.markdownSizerEl = null;
     container.empty();
     container.addClass("translate-view");
 
@@ -256,16 +262,24 @@ export class TranslationView extends ItemView {
     const previewSizer = previewView.createDiv({
       cls: "markdown-preview-sizer markdown-preview-section"
     });
-    this.renderComponent = new Component();
-    this.renderComponent.load();
-    void MarkdownRenderer.render(this.app, visibleMarkdown, previewSizer, this.sourcePath, this.renderComponent);
+    this.markdownPreviewEl = previewView;
+    this.markdownSizerEl = previewSizer;
+    const renderComponent = new Component();
+    this.renderComponent = renderComponent;
+    renderComponent.load();
+    void MarkdownRenderer.render(this.app, visibleMarkdown, previewSizer, this.sourcePath, renderComponent)
+      .then(() => {
+        if (this.renderComponent === renderComponent && previewView.isConnected) {
+          this.setupScrollSync(previewView, renderComponent);
+        }
+      });
   }
 
   private syncReadingViewClasses(previewView: HTMLElement): void {
-    const sourceView = this.app.workspace.getLeavesOfType("markdown")
-      .map(leaf => leaf.view)
-      .find((view): view is MarkdownView => view instanceof MarkdownView && view.file?.path === this.sourcePath);
-    const sourcePreview = sourceView?.containerEl.querySelector<HTMLElement>(".markdown-preview-view");
+    const sourceView = this.sourceMarkdownView();
+    const sourcePreview = sourceView
+      ? visibleElement(sourceView.containerEl, ".markdown-preview-view")
+      : null;
     if (!sourcePreview) return;
 
     for (const className of [
@@ -277,6 +291,138 @@ export class TranslationView extends ItemView {
     ]) {
       previewView.toggleClass(className, sourcePreview.hasClass(className));
     }
+  }
+
+  private setupScrollSync(translationScroller: HTMLElement, component: Component): void {
+    const sourceView = this.sourceMarkdownView();
+    if (!sourceView) return;
+    const sourceScroller = visibleElement(sourceView.containerEl, ".markdown-preview-view, .cm-scroller");
+    if (!sourceScroller) return;
+    const translationSizer = translationScroller.querySelector<HTMLElement>(".markdown-preview-sizer");
+    if (!translationSizer) return;
+
+    let syncing = false;
+    let lastDriverIsSource = true;
+    let releaseFrame = 0;
+    let refreshFrame = 0;
+    const sourceOutline = markdownHeadingTexts(sourceView.editor.getValue());
+    const translationHeadings = Array.from(
+      translationScroller.querySelectorAll<HTMLElement>("h1, h2, h3, h4, h5, h6")
+    );
+    const sourceAnchors = new Map<number, number>();
+    const basePaddingTop = Number.parseFloat(globalThis.getComputedStyle(translationSizer).paddingTop) || 0;
+
+    const captureSourceAnchors = (): void => {
+      const usedIndexes = new Set<number>();
+      const scrollerTop = sourceScroller.getBoundingClientRect().top;
+      for (const heading of sourceScroller.querySelectorAll<HTMLElement>(
+        "h1, h2, h3, h4, h5, h6, .HyperMD-header"
+      )) {
+        const text = visibleHeadingText(heading);
+        const index = sourceOutline.findIndex((outlineHeading, headingIndex) =>
+          !usedIndexes.has(headingIndex) && outlineHeading === text
+        );
+        if (index < 0) continue;
+        usedIndexes.add(index);
+        sourceAnchors.set(index, headingVisualTop(heading) - scrollerTop + sourceScroller.scrollTop);
+      }
+    };
+
+    const alignFirstHeading = (): void => {
+      const sourceOffset = sourceAnchors.get(0);
+      const translationHeading = translationHeadings[0];
+      if (sourceOffset === undefined || !translationHeading) return;
+      const currentPaddingTop = Number.parseFloat(globalThis.getComputedStyle(translationSizer).paddingTop) || 0;
+      const translationOffsetAtBase = headingScrollOffset(translationHeading, translationScroller)
+        - (currentPaddingTop - basePaddingTop);
+      const sourceTopAtStart = sourceScroller.getBoundingClientRect().top + sourceOffset;
+      const translationTopAtBase = translationScroller.getBoundingClientRect().top + translationOffsetAtBase;
+      const paddingTop = basePaddingTop + Math.max(0, sourceTopAtStart - translationTopAtBase);
+      if (Math.abs(currentPaddingTop - paddingTop) > 0.5) {
+        translationSizer.style.paddingTop = `${paddingTop}px`;
+      }
+    };
+
+    const anchorPairs = (): ScrollAnchorPoints => {
+      const sourceMax = scrollMaximum(sourceScroller);
+      const translationMax = scrollMaximum(translationScroller);
+      const originDifference = translationScroller.getBoundingClientRect().top
+        - sourceScroller.getBoundingClientRect().top;
+      const pairs: ScrollAnchorPair[] = Array.from(sourceAnchors.entries())
+        .map(([index, sourceOffset]) => {
+          const translationHeading = translationHeadings[index];
+          return translationHeading
+            ? { source: sourceOffset, translation: headingScrollOffset(translationHeading, translationScroller) + originDifference }
+            : null;
+        })
+        .filter((pair): pair is ScrollAnchorPair => pair !== null)
+        .sort((a, b) => a.source - b.source);
+      return buildScrollAnchorPoints(pairs, sourceMax, translationMax);
+    };
+
+    const sync = (fromSource: boolean, refine = true): void => {
+      if (syncing) return;
+      lastDriverIsSource = fromSource;
+      syncing = true;
+      captureSourceAnchors();
+      alignFirstHeading();
+      const pairs = anchorPairs();
+      if (fromSource) {
+        translationScroller.scrollTop = interpolateAnchors(
+          sourceScroller.scrollTop,
+          pairs.source,
+          pairs.translation,
+          scrollMaximum(translationScroller)
+        );
+      } else {
+        sourceScroller.scrollTop = interpolateAnchors(
+          translationScroller.scrollTop,
+          pairs.translation,
+          pairs.source,
+          scrollMaximum(sourceScroller)
+        );
+      }
+      globalThis.cancelAnimationFrame(releaseFrame);
+      releaseFrame = globalThis.requestAnimationFrame(() => {
+        syncing = false;
+        if (!fromSource && refine) {
+          releaseFrame = globalThis.requestAnimationFrame(() => sync(false, false));
+        }
+      });
+    };
+    const scheduleRefresh = (): void => {
+      globalThis.cancelAnimationFrame(refreshFrame);
+      refreshFrame = globalThis.requestAnimationFrame(() => {
+        sourceAnchors.clear();
+        sync(lastDriverIsSource);
+      });
+    };
+
+    component.registerDomEvent(sourceScroller, "scroll", () => sync(true), { passive: true });
+    component.registerDomEvent(translationScroller, "scroll", () => sync(false), { passive: true });
+    const resizeObserver = new ResizeObserver(scheduleRefresh);
+    resizeObserver.observe(sourceScroller.querySelector<HTMLElement>(".cm-sizer, .markdown-preview-sizer") ?? sourceScroller);
+    resizeObserver.observe(translationSizer);
+    const modeObserver = new MutationObserver(() => {
+      const visibleScroller = visibleElement(sourceView.containerEl, ".markdown-preview-view, .cm-scroller");
+      if (visibleScroller && visibleScroller !== sourceScroller) this.render();
+    });
+    modeObserver.observe(sourceView.containerEl, { attributes: true, childList: true, subtree: true });
+    component.register(() => {
+      resizeObserver.disconnect();
+      modeObserver.disconnect();
+      globalThis.cancelAnimationFrame(releaseFrame);
+      globalThis.cancelAnimationFrame(refreshFrame);
+    });
+    captureSourceAnchors();
+    alignFirstHeading();
+    sync(true);
+  }
+
+  private sourceMarkdownView(): MarkdownView | undefined {
+    return this.app.workspace.getLeavesOfType("markdown")
+      .map(leaf => leaf.view)
+      .find((view): view is MarkdownView => view instanceof MarkdownView && view.file?.path === this.sourcePath);
   }
 
   private notice(container: HTMLElement, message: string, kind: "warning" | "error"): HTMLElement {
@@ -303,8 +449,58 @@ export class TranslationView extends ItemView {
     if (this.partialRenderTimer !== null) return;
     this.partialRenderTimer = globalThis.setTimeout(() => {
       this.partialRenderTimer = null;
-      if (this.translating) this.render();
-    }, 50);
+      if (this.translating) void this.renderPartialMarkdown();
+    }, 80);
+  }
+
+  private async renderPartialMarkdown(): Promise<void> {
+    if (!this.translating || !this.partialMarkdown) return;
+    if (this.partialRenderInFlight) {
+      this.schedulePartialRender();
+      return;
+    }
+    const preview = this.markdownPreviewEl;
+    const currentSizer = this.markdownSizerEl;
+    if (!preview || !currentSizer) {
+      this.render();
+      return;
+    }
+
+    this.partialRenderInFlight = true;
+    const markdown = this.partialMarkdown;
+    const generation = this.generation;
+    const nextSizer = document.createElement("div");
+    nextSizer.className = "markdown-preview-sizer markdown-preview-section";
+    const nextComponent = new Component();
+    nextComponent.load();
+    let retained = false;
+    try {
+      await MarkdownRenderer.render(this.app, markdown, nextSizer, this.sourcePath, nextComponent);
+      if (!this.canInstallPartialRender(generation, preview)) {
+        return;
+      }
+
+      const scrollTop = preview.scrollTop;
+      this.renderComponent?.unload();
+      currentSizer.replaceWith(nextSizer);
+      this.renderComponent = nextComponent;
+      this.markdownSizerEl = nextSizer;
+      preview.scrollTop = scrollTop;
+      this.setupScrollSync(preview, nextComponent);
+      retained = true;
+    } finally {
+      if (!retained) nextComponent.unload();
+      this.partialRenderInFlight = false;
+      if (this.hasNewPartialMarkdown(markdown)) this.schedulePartialRender();
+    }
+  }
+
+  private canInstallPartialRender(generation: number, preview: HTMLElement): boolean {
+    return this.translating && generation === this.generation && preview.isConnected;
+  }
+
+  private hasNewPartialMarkdown(renderedMarkdown: string): boolean {
+    return this.translating && this.partialMarkdown !== renderedMarkdown;
   }
 
   private clearPartialRenderTimer(): void {
@@ -334,4 +530,52 @@ function readSourcePath(state: unknown): string {
   if (typeof state !== "object" || state === null || Array.isArray(state)) return "";
   const sourcePath = (state as Record<string, unknown>).sourcePath;
   return typeof sourcePath === "string" ? sourcePath : "";
+}
+
+function headingScrollOffset(heading: HTMLElement, scroller: HTMLElement): number {
+  return headingVisualTop(heading) - scroller.getBoundingClientRect().top + scroller.scrollTop;
+}
+
+function headingVisualTop(heading: HTMLElement): number {
+  const livePreviewText = Array.from(heading.querySelectorAll<HTMLElement>(".cm-header:not(.cm-formatting)"))
+    .at(-1);
+  if (livePreviewText) return livePreviewText.getBoundingClientRect().top;
+  const range = document.createRange();
+  range.selectNodeContents(heading);
+  const rect = range.getBoundingClientRect();
+  return rect.height > 0 ? rect.top : heading.getBoundingClientRect().top;
+}
+
+function scrollMaximum(scroller: HTMLElement): number {
+  return Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+}
+
+function visibleElement(container: HTMLElement, selector: string): HTMLElement | null {
+  return Array.from(container.querySelectorAll<HTMLElement>(selector))
+    .find(element => element.getClientRects().length > 0) ?? null;
+}
+
+function markdownHeadingTexts(markdown: string): string[] {
+  let inFence = false;
+  const headings: string[] = [];
+  for (const line of markdown.split("\n")) {
+    if (/^\s*(```|~~~)/.test(line)) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) continue;
+    const match = /^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$/.exec(line);
+    if (match?.[1]) headings.push(normalizeHeadingText(match[1]));
+  }
+  return headings;
+}
+
+function visibleHeadingText(heading: HTMLElement): string {
+  const livePreviewText = Array.from(heading.querySelectorAll<HTMLElement>(".cm-header:not(.cm-formatting)"))
+    .at(-1)?.textContent;
+  return normalizeHeadingText(livePreviewText ?? heading.textContent);
+}
+
+function normalizeHeadingText(text: string): string {
+  return text.replace(/^#{1,6}\s+/, "").replace(/\s+/g, " ").trim();
 }
