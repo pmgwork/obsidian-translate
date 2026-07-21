@@ -1,6 +1,6 @@
 {
   "name": "obsidian-translate-view",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "A cached, multi-provider translation view for Obsidian.",
   "main": "main.js",
   "type": "module",
