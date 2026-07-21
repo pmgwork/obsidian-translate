@@ -1,6 +1,5 @@
-import type { ProviderConfig, TranslationProgress, TranslationProvider, TranslationUsage } from "./types";
-import { splitMarkdown } from "./markdown/chunk";
-import { PlaceholderIntegrityError, protectMarkdown, restoreMarkdown, validateChunkPlaceholders } from "./markdown/protect";
+import type { ProviderConfig, TranslationProvider, TranslationUsage } from "./types";
+import { PlaceholderIntegrityError, protectMarkdown, restoreMarkdown, restorePartialMarkdown, validatePlaceholders } from "./markdown/protect";
 
 export interface EngineResult {
   markdown: string;
@@ -13,40 +12,31 @@ export async function translateMarkdown(
   provider: TranslationProvider,
   config: ProviderConfig,
   apiKey: string | null,
-  onProgress: (progress: TranslationProgress) => void,
+  onPartial: (markdown: string) => void,
+  signal: AbortSignal | undefined,
   isCurrent: () => boolean
 ): Promise<EngineResult> {
+  if (!isCurrent()) throw new Error("Translation superseded by a newer request.");
   const protectedMarkdown = protectMarkdown(source);
-  const chunks = splitMarkdown(protectedMarkdown.text);
-  const translated: string[] = [];
-  let inputTokens = 0;
-  let outputTokens = 0;
-
-  onProgress({ completed: 0, total: chunks.length });
-  for (let index = 0; index < chunks.length; index += 1) {
-    if (!isCurrent()) throw new Error("Translation superseded by a newer request.");
-    const chunk = chunks[index];
-    if (!chunk) continue;
-    let result = await provider.translate({ text: chunk.text, targetLanguage, headingContext: chunk.headingContext }, config, apiKey);
-    try {
-      validateChunkPlaceholders(chunk.text, result.text, protectedMarkdown.nonce);
-    } catch (error) {
-      if (!(error instanceof PlaceholderIntegrityError)) throw error;
-      result = await provider.translate({ text: chunk.text, targetLanguage, headingContext: chunk.headingContext }, config, apiKey);
-      validateChunkPlaceholders(chunk.text, result.text, protectedMarkdown.nonce);
+  const request = { text: protectedMarkdown.text, targetLanguage };
+  const options = {
+    signal,
+    onPartial: (text: string): void => {
+      if (isCurrent()) onPartial(restorePartialMarkdown(text, protectedMarkdown));
     }
-    if (!isCurrent()) throw new Error("Translation superseded by a newer request.");
-    translated.push(result.text);
-    inputTokens += result.usage.inputTokens ?? 0;
-    outputTokens += result.usage.outputTokens ?? 0;
-    onProgress({ completed: index + 1, total: chunks.length });
+  };
+  let result = await provider.translate(request, config, apiKey, options);
+  try {
+    validatePlaceholders(protectedMarkdown.text, result.text, protectedMarkdown.nonce);
+  } catch (error) {
+    if (!(error instanceof PlaceholderIntegrityError)) throw error;
+    result = await provider.translate(request, config, apiKey, options);
+    validatePlaceholders(protectedMarkdown.text, result.text, protectedMarkdown.nonce);
   }
+  if (!isCurrent()) throw new Error("Translation superseded by a newer request.");
 
   return {
-    markdown: restoreMarkdown(translated.join(""), protectedMarkdown),
-    usage: {
-      inputTokens: inputTokens || undefined,
-      outputTokens: outputTokens || undefined
-    }
+    markdown: restoreMarkdown(result.text, protectedMarkdown),
+    usage: result.usage
   };
 }

@@ -77,6 +77,5 @@ function isProviderId(value: unknown): value is ProviderId {
     || value === "gemini"
     || value === "openrouter"
     || value === "xai"
-    || value === "openai-compatible"
-    || value === "plamo-cli";
+    || value === "openai-compatible";
 }

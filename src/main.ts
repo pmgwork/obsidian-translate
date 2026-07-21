@@ -46,6 +46,14 @@ export default class TranslateViewPlugin extends Plugin {
       void this.openTranslation(file);
     });
 
+    this.registerEvent(this.app.workspace.on("file-open", file => {
+      if (file) this.syncTranslationViews(file);
+    }));
+    this.registerEvent(this.app.workspace.on("active-leaf-change", leaf => {
+      if (!(leaf?.view instanceof MarkdownView) || !leaf.view.file) return;
+      this.syncTranslationViews(leaf.view.file);
+    }));
+
     this.registerEvent(this.app.vault.on("modify", file => {
       if (!(file instanceof TFile)) return;
       for (const view of this.translationViews()) {
@@ -93,8 +101,7 @@ export default class TranslateViewPlugin extends Plugin {
       gemini: "providerGemini",
       openrouter: "providerOpenRouter",
       xai: "providerXAI",
-      "openai-compatible": "providerCompatible",
-      "plamo-cli": "providerPlamoCli"
+      "openai-compatible": "providerCompatible"
     };
     return t(keys[id]);
   }
@@ -125,6 +132,13 @@ export default class TranslateViewPlugin extends Plugin {
     await this.app.workspace.revealLeaf(leaf);
     if (leaf.isDeferred) await leaf.loadIfDeferred();
     if (leaf.view instanceof TranslationView) await leaf.view.showSource(file.path, true);
+  }
+
+  private syncTranslationViews(file: TFile): void {
+    for (const view of this.translationViews()) {
+      if (view.getState().sourcePath === file.path) continue;
+      void view.showSource(file.path, false);
+    }
   }
 
   private translationViews(): TranslationView[] {

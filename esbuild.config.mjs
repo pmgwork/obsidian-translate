@@ -3,11 +3,12 @@ import process from "node:process";
 import { builtinModules } from "node:module";
 
 const production = process.argv[2] === "production";
+const nodeBuiltins = builtinModules.flatMap(module => [module, `node:${module}`]);
 const context = await esbuild.context({
   banner: { js: "/* Translate View - MIT License */" },
   entryPoints: ["src/main.ts"],
   bundle: true,
-  external: ["obsidian", "electron", "@codemirror/autocomplete", "@codemirror/collab", "@codemirror/commands", "@codemirror/language", "@codemirror/lint", "@codemirror/search", "@codemirror/state", "@codemirror/view", "@lezer/common", "@lezer/highlight", "@lezer/lr", ...builtinModules],
+  external: ["obsidian", "electron", "@codemirror/autocomplete", "@codemirror/collab", "@codemirror/commands", "@codemirror/language", "@codemirror/lint", "@codemirror/search", "@codemirror/state", "@codemirror/view", "@lezer/common", "@lezer/highlight", "@lezer/lr", ...nodeBuiltins],
   format: "cjs",
   target: "es2022",
   logLevel: "info",

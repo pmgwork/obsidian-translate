@@ -1,6 +1,8 @@
 .translate-view {
-  padding: var(--size-4-4);
-  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
 }
 
 .translate-view__toolbar {
@@ -8,6 +10,7 @@
   flex-wrap: wrap;
   gap: var(--size-4-2);
   align-items: center;
+  margin: var(--size-4-4) var(--size-4-4) 0;
   padding-bottom: var(--size-4-3);
   border-bottom: 1px solid var(--background-modifier-border);
 }
@@ -17,16 +20,13 @@
   gap: var(--size-4-2);
   align-items: center;
   min-height: 2rem;
+  margin: 0 var(--size-4-4);
   color: var(--text-muted);
   font-size: var(--font-ui-smaller);
 }
 
-.translate-view__status progress {
-  width: min(12rem, 40vw);
-}
-
 .translate-view__notice {
-  margin: var(--size-4-3) 0;
+  margin: var(--size-4-3) var(--size-4-4);
   padding: var(--size-4-3);
   border: 1px solid var(--background-modifier-border);
   border-radius: var(--radius-s);
@@ -56,14 +56,17 @@
 }
 
 .translate-view__markdown {
-  padding-bottom: var(--size-4-8);
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.translate-view__markdown > .markdown-preview-view {
+  height: 100%;
+  overflow-y: auto;
 }
 
 @media (max-width: 600px) {
-  .translate-view {
-    padding: var(--size-4-3);
-  }
-
   .translate-view__toolbar > button {
     flex: 1 1 auto;
   }

@@ -59,7 +59,17 @@ export function restoreMarkdown(translated: string, protectedMarkdown: Protected
   return restored;
 }
 
-export function validateChunkPlaceholders(original: string, translated: string, nonce: string): void {
+export function restorePartialMarkdown(translated: string, protectedMarkdown: ProtectedMarkdown): string {
+  let safePrefix = translated;
+  const openToken = safePrefix.lastIndexOf("{{TVP_");
+  if (openToken > safePrefix.lastIndexOf("}}")) safePrefix = safePrefix.slice(0, openToken);
+  for (const [token, original] of protectedMarkdown.placeholders) {
+    safePrefix = safePrefix.replaceAll(token, original);
+  }
+  return safePrefix;
+}
+
+export function validatePlaceholders(original: string, translated: string, nonce: string): void {
   const tokenPattern = new RegExp(`\\{\\{TVP_${nonce}_[0-9]{5}\\}\\}`, "g");
   const before = original.match(tokenPattern) ?? [];
   const after = translated.match(tokenPattern) ?? [];

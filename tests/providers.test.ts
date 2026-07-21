@@ -1,15 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 import { AnthropicProvider } from "../src/providers/anthropic";
 import { GeminiProvider } from "../src/providers/gemini";
-import { ProviderError, postJsonWithRetry, type HttpResponse, type HttpTransport } from "../src/providers/http";
+import { ProviderError, SseParser, postJsonWithRetry, type HttpResponse, type HttpTransport, type SseEvent, type SseRequest, type SseTransport } from "../src/providers/http";
 import { OpenAICompatibleProvider } from "../src/providers/openai-compatible";
 import { OpenAIProvider } from "../src/providers/openai";
 import { OpenRouterProvider } from "../src/providers/openrouter";
-import { PlamoCliProvider, type CliRunRequest, type CliRunner } from "../src/providers/plamo-cli";
 import { XAIProvider } from "../src/providers/xai";
 import type { ProviderConfig, TranslationProvider } from "../src/types";
 
-const request = { text: "# Hello", targetLanguage: "Japanese", headingContext: "Intro" };
+const request = { text: "# Hello", targetLanguage: "Japanese" };
 
 function transportReturning(json: unknown, status = 200): { transport: HttpTransport; requests: Parameters<HttpTransport>[0][] } {
   const requests: Parameters<HttpTransport>[0][] = [];
@@ -18,6 +17,18 @@ function transportReturning(json: unknown, status = 200): { transport: HttpTrans
     transport: input => {
       requests.push(input);
       return Promise.resolve({ status, json, text: JSON.stringify(json) });
+    }
+  };
+}
+
+function streamReturning(events: SseEvent[]): { transport: SseTransport; requests: SseRequest[] } {
+  const requests: SseRequest[] = [];
+  return {
+    requests,
+    transport: (request, onEvent) => {
+      requests.push(request);
+      for (const event of events) onEvent(event);
+      return Promise.resolve();
     }
   };
 }
@@ -40,13 +51,6 @@ describe("provider adapters", () => {
     const body = fixture.requests[0]?.body;
     expect(typeof body).toBe("string");
     expect(JSON.parse(typeof body === "string" ? body : "{}")).toMatchObject({ model: "gpt-5-mini" });
-  });
-
-  it("preserves chunk boundary whitespace around PLaMo output", async () => {
-    const provider = new PlamoCliProvider(() => Promise.resolve("  translated  \n"));
-    const config: ProviderConfig = { id: "plamo-cli", model: "4bit", endpoint: "plamo-translate", secretId: "" };
-    const result = await provider.translate({ text: "  source\n\n", targetLanguage: "English" }, config);
-    expect(result.text).toBe("  translated\n\n");
   });
 
   it("builds and parses an Anthropic Messages request", async () => {
@@ -116,31 +120,68 @@ describe("provider adapters", () => {
     await expect(translate(new OpenAIProvider(empty.transport), config)).rejects.toBeInstanceOf(ProviderError);
   });
 
-  it("runs PLaMo Translate CLI with stdin and mapped language options", async () => {
-    const run = vi.fn(() => Promise.resolve("# こんにちは"));
-    const config: ProviderConfig = { id: "plamo-cli", model: "8bit", endpoint: "/opt/bin/plamo-translate", secretId: "" };
-    const result = await translate(new PlamoCliProvider(run), config, null);
-    expect(result.text).toBe("# こんにちは");
-    expect(result.usage).toEqual({});
-    expect(run).toHaveBeenCalledWith({
-      command: "/opt/bin/plamo-translate",
-      args: ["--to", "Japanese", "--precision", "8bit", "--no-stream"],
-      stdin: "# Hello"
-    });
+});
+
+describe("desktop streaming", () => {
+  it("parses fragmented SSE events and ignores comments", () => {
+    const parser = new SseParser();
+    expect(parser.push(": keepalive\r\n\r\nevent: delta\r\ndata: {\"value\":" )).toEqual([]);
+    expect(parser.push("1}\r\n\r\ndata: first\ndata: second\n\n")).toEqual([
+      { event: "delta", data: "{\"value\":1}" },
+      { event: undefined, data: "first\nsecond" }
+    ]);
+    expect(parser.finish()).toEqual([]);
   });
 
-  it("maps configured language names and rejects unsupported PLaMo targets", async () => {
-    const calls: CliRunRequest[] = [];
-    const run: CliRunner = input => {
-      calls.push(input);
-      return Promise.resolve("translated");
-    };
-    const provider = new PlamoCliProvider(run);
-    const config: ProviderConfig = { id: "plamo-cli", model: "4bit", endpoint: "plamo-translate", secretId: "" };
-    await provider.translate({ text: "text", targetLanguage: "Simplified Chinese" }, config);
-    expect(calls[0]?.args).toContain("Chinese");
-    await expect(provider.translate({ text: "text", targetLanguage: "Klingon" }, config))
-      .rejects.toThrow("does not support");
+  it("streams OpenAI Responses text cumulatively", async () => {
+    const stream = streamReturning([
+      { data: JSON.stringify({ type: "response.output_text.delta", delta: "こん" }) },
+      { data: JSON.stringify({ type: "response.output_text.delta", delta: "にちは" }) },
+      { data: JSON.stringify({ type: "response.completed", response: { usage: { input_tokens: 10, output_tokens: 3 } } }) }
+    ]);
+    const partials: string[] = [];
+    const config: ProviderConfig = { id: "openai", model: "gpt-5-mini", endpoint: "https://api.openai.com/v1/responses", secretId: "key" };
+    const result = await new OpenAIProvider(transportReturning({}).transport, stream.transport)
+      .translate(request, config, "secret", { onPartial: text => partials.push(text) });
+    expect(partials).toEqual(["こん", "こんにちは"]);
+    expect(result).toMatchObject({ text: "こんにちは", usage: { inputTokens: 10, outputTokens: 3 } });
+    expect(JSON.parse(stream.requests[0]?.body ?? "{}")).toMatchObject({ stream: true });
+  });
+
+  it("streams Anthropic text and usage", async () => {
+    const stream = streamReturning([
+      { data: JSON.stringify({ type: "message_start", message: { usage: { input_tokens: 12 } } }) },
+      { data: JSON.stringify({ type: "content_block_delta", delta: { type: "text_delta", text: "翻訳" } }) },
+      { data: JSON.stringify({ type: "message_delta", usage: { output_tokens: 2 } }) }
+    ]);
+    const config: ProviderConfig = { id: "anthropic", model: "claude-haiku-4-5-20251001", endpoint: "https://api.anthropic.com/v1/messages", secretId: "key" };
+    const result = await new AnthropicProvider(transportReturning({}).transport, stream.transport)
+      .translate(request, config, "secret", { onPartial: () => undefined });
+    expect(result).toMatchObject({ text: "翻訳", usage: { inputTokens: 12, outputTokens: 2 } });
+  });
+
+  it("streams Gemini response chunks", async () => {
+    const stream = streamReturning([
+      { data: JSON.stringify({ candidates: [{ content: { parts: [{ text: "翻" }] } }] }) },
+      { data: JSON.stringify({ candidates: [{ content: { parts: [{ text: "訳" }] } }], usageMetadata: { promptTokenCount: 8, candidatesTokenCount: 2 } }) }
+    ]);
+    const config: ProviderConfig = { id: "gemini", model: "gemini-3.1-flash-lite", endpoint: "https://generativelanguage.googleapis.com/v1beta/models", secretId: "key" };
+    const result = await new GeminiProvider(transportReturning({}).transport, stream.transport)
+      .translate(request, config, "secret", { onPartial: () => undefined });
+    expect(result).toMatchObject({ text: "翻訳", usage: { inputTokens: 8, outputTokens: 2 } });
+    expect(stream.requests[0]?.url).toContain(":streamGenerateContent?alt=sse");
+  });
+
+  it("streams Chat Completions used by OpenRouter and xAI", async () => {
+    const stream = streamReturning([
+      { data: JSON.stringify({ choices: [{ delta: { content: "翻" } }] }) },
+      { data: JSON.stringify({ choices: [{ delta: { content: "訳" } }], usage: { prompt_tokens: 7, completion_tokens: 2 } }) },
+      { data: "[DONE]" }
+    ]);
+    const config: ProviderConfig = { id: "openrouter", model: "anthropic/claude-haiku-4.5", endpoint: "https://openrouter.ai/api/v1", secretId: "key" };
+    const result = await new OpenRouterProvider(transportReturning({}).transport, stream.transport)
+      .translate(request, config, "secret", { onPartial: () => undefined });
+    expect(result).toMatchObject({ text: "翻訳", usage: { inputTokens: 7, outputTokens: 2 } });
   });
 });
 

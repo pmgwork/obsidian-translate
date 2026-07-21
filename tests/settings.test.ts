@@ -32,4 +32,8 @@ describe("settings migration", () => {
   it.each(["openrouter", "xai"] as const)("accepts %s as the active provider", activeProvider => {
     expect(mergeSettings({ activeProvider }).activeProvider).toBe(activeProvider);
   });
+
+  it("falls back to OpenAI when removed PLaMo settings are loaded", () => {
+    expect(mergeSettings({ activeProvider: "plamo-cli" }).activeProvider).toBe("openai");
+  });
 });

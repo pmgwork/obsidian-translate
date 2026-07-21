@@ -1,15 +1,18 @@
 # Translate View
 
-Translate the active Obsidian note into a cached, read-only split view with OpenAI, Anthropic, Google Gemini, OpenRouter, xAI (Grok), an OpenAI-compatible API, or the local PLaMo Translate CLI.
+Translate the active Obsidian note into a cached, read-only split view with OpenAI, Anthropic, Google Gemini, OpenRouter, xAI (Grok), or an OpenAI-compatible API.
 
 > [!IMPORTANT]
-> When an API provider is selected, this plugin sends the body of the note you choose to translate to that provider. Review its privacy and data-retention terms before use. The PLaMo CLI provider processes notes locally. Translate View has no telemetry and does not operate its own server.
+> This plugin sends the body of the note you choose to translate to the selected API provider. Review its privacy and data-retention terms before use. Translate View has no telemetry and does not operate its own server.
 
 ## Features
 
 - Opens the translation beside the source note on desktop and in a new tab on mobile.
+- Keeps an open translation view in sync with the active Markdown note without starting translation automatically.
+- Streams translations into the view on desktop; mobile waits for the complete response.
+- Provides a stop button that cancels an active desktop stream without caching partial output.
 - Preserves frontmatter, code, math, URLs, tags, comments, embeds, and link destinations.
-- Splits long notes on Markdown boundaries and validates protected placeholders before accepting a response.
+- Translates each note in one request and validates protected placeholders before accepting a response.
 - Stores translations in a device-local IndexedDB cache. Cached translations are not added to the vault or synced.
 - Detects changed notes and settings, then shows the previous translation as stale until you explicitly retranslate.
 - Stores API keys through Obsidian SecretStorage rather than `data.json`.
@@ -25,21 +28,8 @@ Translate the active Obsidian note into a cached, read-only split view with Open
 | OpenRouter | `anthropic/claude-haiku-4.5` | Chat Completions API |
 | xAI (Grok) | `grok-4.5` | Chat Completions API |
 | OpenAI-compatible | User-defined | Chat Completions API |
-| PLaMo Translate CLI | PLaMo 2 Translate (`4bit` by default) | Local CLI (desktop only) |
 
 Model names and endpoints can be changed in the plugin settings. OpenRouter model names use provider-qualified IDs such as `anthropic/claude-haiku-4.5`. OpenAI-compatible endpoints may be used without an API key for local servers.
-
-### PLaMo Translate CLI
-
-Install [PLaMo Translate CLI](https://github.com/pfnet/plamo-translate-cli), select **PLaMo Translate CLI** as the provider, and set the executable path. Obsidian launched from the desktop may not inherit your shell's `PATH`, so an absolute path such as `/Users/you/.local/bin/plamo-translate` is recommended.
-
-Translate View passes each protected Markdown chunk over stdin and never places note content in command-line arguments. PLaMo supports Japanese, English, and its documented experimental languages. This provider is unavailable on Obsidian mobile.
-
-For repeated or multi-chunk translations, start the server before translating so the model remains loaded:
-
-```bash
-plamo-translate server --precision 4bit
-```
 
 ## Installation
 
@@ -55,7 +45,7 @@ Translate View requires Obsidian 1.11.4 or later.
 ### Usage
 
 1. Open **Settings → Translate View**.
-2. Select a provider, model, and target language. For an API provider, also select a secret containing its API key; for PLaMo, set the CLI executable path.
+2. Select a provider, model, target language, and a secret containing its API key.
 3. Open a Markdown note.
 4. Run **Translate current note** from the command palette or select the ribbon language icon.
 
@@ -92,24 +82,21 @@ Translate Viewは、開いているObsidianノートをLLM APIで翻訳し、PC�
 
 ### 主な機能
 
-- OpenAI、Anthropic、Google Gemini、OpenRouter、xAI（Grok）、OpenAI互換API、ローカルのPLaMo翻訳CLIに対応
+- OpenAI、Anthropic、Google Gemini、OpenRouter、xAI（Grok）、OpenAI互換APIに対応
+- 開いている翻訳ビューはアクティブなMarkdownノートへ追従し、自動では翻訳を開始しない
+- デスクトップ版では翻訳をリアルタイム表示し、モバイル版では完了後に一括表示
+- 翻訳中の停止ボタンで通信を中断し、途中結果をキャッシュせず破棄
 - frontmatter、コード、数式、URL、タグ、コメント、埋め込み、リンク先を保持
-- 長いノートをMarkdown境界で分割して翻訳
+- ノート全体を1回のリクエストで翻訳
 - 翻訳は端末ローカルのIndexedDBへ保存し、Vaultにはファイルを作成しない
 - 原文や設定の変更後は古い翻訳を警告付きで表示し、明示的に再翻訳するまでAPIを呼び出さない
 - APIキーはObsidian SecretStorageで管理
 
 ### プライバシー
 
-APIプロバイダーを選択した場合、翻訳を実行したノート本文はそのプロバイダーへ直接送信されます。利用前にプライバシーおよびデータ保持条件を確認してください。PLaMo翻訳CLIを選択した場合、ノートはローカルで処理されます。このプラグインにテレメトリーや独自サーバーはありません。
+翻訳を実行したノート本文は、選択したAPIプロバイダーへ直接送信されます。利用前にプライバシーおよびデータ保持条件を確認してください。このプラグインにテレメトリーや独自サーバーはありません。
 
 APIキーはプラグイン設定、翻訳キャッシュ、ログ、エラーへ保存されません。翻訳キャッシュは設定画面からすべて削除できます。
-
-### PLaMo翻訳CLI
-
-[PLaMo翻訳CLI](https://github.com/pfnet/plamo-translate-cli)をインストールし、プロバイダーに**PLaMo翻訳CLI**を選択して実行ファイルのパスを設定します。Obsidianがシェルの`PATH`を引き継がない場合があるため、`/Users/you/.local/bin/plamo-translate`のような絶対パスを推奨します。ノート本文はコマンドライン引数ではなくstdinで渡されます。デスクトップ版専用です。
-
-複数チャンクの翻訳では、事前に`plamo-translate server --precision 4bit`を起動しておくと、チャンクごとのモデル再読み込みを避けられます。
 
 ## License
 

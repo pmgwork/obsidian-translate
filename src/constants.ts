@@ -1,10 +1,9 @@
 import type { ProviderConfig, ProviderId } from "./types";
 
 export const VIEW_TYPE_TRANSLATION = "translate-view-result";
-export const PROMPT_VERSION = 1;
+export const PROMPT_VERSION = 2;
 export const CACHE_MAX_ENTRIES = 100;
 export const CACHE_MAX_BYTES = 50 * 1024 * 1024;
-export const DEFAULT_CHUNK_SIZE = 12_000;
 
 export const DEFAULT_PROVIDER_CONFIGS: Record<ProviderId, ProviderConfig> = {
   openai: {
@@ -41,12 +40,6 @@ export const DEFAULT_PROVIDER_CONFIGS: Record<ProviderId, ProviderConfig> = {
     id: "openai-compatible",
     model: "",
     endpoint: "http://localhost:11434/v1",
-    secretId: ""
-  },
-  "plamo-cli": {
-    id: "plamo-cli",
-    model: "4bit",
-    endpoint: "plamo-translate",
     secretId: ""
   }
 };

@@ -8,6 +8,28 @@ export interface HttpResponse {
 
 export type HttpTransport = (request: RequestUrlParam) => Promise<HttpResponse>;
 
+export interface SseRequest {
+  url: string;
+  headers?: Record<string, string>;
+  body: string;
+}
+
+export interface SseEvent {
+  event?: string;
+  data: string;
+}
+
+export type SseTransport = (
+  request: SseRequest,
+  onEvent: (event: SseEvent) => void,
+  signal?: AbortSignal
+) => Promise<void>;
+
+interface DesktopRequire {
+  (id: "node:http"): typeof import("node:http");
+  (id: "node:https"): typeof import("node:https");
+}
+
 export const obsidianTransport: HttpTransport = async request => {
   const response = await requestUrl({ ...request, throw: false });
   return {
@@ -28,6 +50,95 @@ export class ProviderError extends Error {
     this.retryable = options.retryable ?? false;
   }
 }
+
+export class SseParser {
+  private buffer = "";
+
+  push(chunk: string): SseEvent[] {
+    this.buffer += chunk;
+    const events: SseEvent[] = [];
+    for (;;) {
+      const match = /\r?\n\r?\n/.exec(this.buffer);
+      if (!match) break;
+      const block = this.buffer.slice(0, match.index);
+      this.buffer = this.buffer.slice(match.index + match[0].length);
+      const event = parseSseBlock(block);
+      if (event) events.push(event);
+    }
+    return events;
+  }
+
+  finish(): SseEvent[] {
+    const block = this.buffer;
+    this.buffer = "";
+    const event = parseSseBlock(block);
+    return event ? [event] : [];
+  }
+}
+
+export const desktopSseTransport: SseTransport = async (request, onEvent, signal) => {
+  const url = new URL(request.url);
+  const nodeRequire = (globalThis as unknown as { require?: DesktopRequire }).require;
+  if (!nodeRequire) throw new ProviderError("Desktop streaming is unavailable in this Obsidian environment.");
+  const requestFn: typeof import("node:https").request = url.protocol === "http:"
+    ? nodeRequire("node:http").request
+    : nodeRequire("node:https").request;
+
+  await new Promise<void>((resolve, reject) => {
+    let settled = false;
+    const finish = (error?: unknown): void => {
+      if (settled) return;
+      settled = true;
+      if (error === undefined) resolve();
+      else reject(error instanceof Error ? error : new ProviderError(messageFromUnknown(error)));
+    };
+    const body = request.body;
+    const nodeRequest = requestFn(url, {
+      method: "POST",
+      signal,
+      headers: {
+        Accept: "text/event-stream",
+        "Accept-Encoding": "identity",
+        "Content-Type": "application/json",
+        "Content-Length": Buffer.byteLength(body),
+        ...request.headers
+      }
+    }, response => {
+      const status = response.statusCode ?? 0;
+      response.setEncoding("utf8");
+      if (status < 200 || status >= 300) {
+        response.resume();
+        response.on("end", () => finish(new ProviderError(safeHttpMessage(status), {
+          status,
+          retryable: status === 429 || status >= 500
+        })));
+        return;
+      }
+
+      const parser = new SseParser();
+      response.on("data", (chunk: string) => {
+        try {
+          for (const event of parser.push(chunk)) onEvent(event);
+        } catch (error) {
+          response.destroy();
+          finish(error);
+        }
+      });
+      response.on("end", () => {
+        try {
+          for (const event of parser.finish()) onEvent(event);
+          finish();
+        } catch (error) {
+          finish(error);
+        }
+      });
+      response.on("error", finish);
+      response.on("aborted", () => finish(new ProviderError("The provider stream ended unexpectedly.", { retryable: true })));
+    });
+    nodeRequest.on("error", finish);
+    nodeRequest.end(body);
+  });
+};
 
 export async function postJsonWithRetry(
   transport: HttpTransport,
@@ -87,6 +198,18 @@ function safeHttpMessage(status: number): string {
   if (status === 429) return "The provider rate limit was reached. Try again later.";
   if (status >= 500) return "The provider is temporarily unavailable.";
   return `The provider rejected the request (HTTP ${status}).`;
+}
+
+function parseSseBlock(block: string): SseEvent | null {
+  let event: string | undefined;
+  const data: string[] = [];
+  for (const line of block.split(/\r?\n/)) {
+    if (line.startsWith(":")) continue;
+    if (line.startsWith("event:")) event = line.slice(6).trimStart();
+    if (line.startsWith("data:")) data.push(line.slice(5).trimStart());
+  }
+  if (data.length === 0) return null;
+  return { event, data: data.join("\n") };
 }
 
 function messageFromUnknown(error: unknown): string {

@@ -1,9 +1,9 @@
-import { ButtonComponent, Component, ItemView, MarkdownRenderer, Notice, TFile, type ViewStateResult, type WorkspaceLeaf } from "obsidian";
+import { ButtonComponent, Component, ItemView, MarkdownRenderer, MarkdownView, Notice, TFile, type ViewStateResult, type WorkspaceLeaf } from "obsidian";
 import type TranslateViewPlugin from "./main";
 import { VIEW_TYPE_TRANSLATION } from "./constants";
 import { t } from "./i18n";
 import { getEffectiveTargetLanguage } from "./settings";
-import type { CacheEntry, TranslationProgress, TranslationViewState } from "./types";
+import type { CacheEntry, TranslationViewState } from "./types";
 import { sha256 } from "./utils/hash";
 import { translateMarkdown } from "./translation-engine";
 
@@ -13,9 +13,11 @@ export class TranslationView extends ItemView {
   private stale = false;
   private sourceMissing = false;
   private translating = false;
-  private progress: TranslationProgress | null = null;
+  private partialMarkdown = "";
   private errorMessage = "";
   private generation = 0;
+  private abortController: AbortController | null = null;
+  private partialRenderTimer: ReturnType<typeof globalThis.setTimeout> | null = null;
   private renderComponent: Component | null = null;
 
   constructor(leaf: WorkspaceLeaf, private readonly plugin: TranslateViewPlugin) {
@@ -48,23 +50,22 @@ export class TranslationView extends ItemView {
   }
 
   async showSource(sourcePath: string, translateIfMissing: boolean): Promise<void> {
+    this.cancelActiveTranslation();
     this.generation += 1;
-    this.translating = false;
     this.sourcePath = sourcePath;
     this.entry = null;
     this.stale = false;
     this.sourceMissing = false;
+    this.partialMarkdown = "";
     this.errorMessage = "";
-    this.progress = null;
     await this.loadCache(translateIfMissing);
   }
 
   async refreshForChange(): Promise<void> {
     if (!this.sourcePath) return;
     if (this.translating) {
+      this.cancelActiveTranslation();
       this.generation += 1;
-      this.translating = false;
-      this.progress = null;
     }
     await this.loadCache(false);
   }
@@ -72,9 +73,8 @@ export class TranslationView extends ItemView {
   handleRename(oldPath: string, newPath: string): void {
     if (this.sourcePath !== oldPath) return;
     if (this.translating) {
+      this.cancelActiveTranslation();
       this.generation += 1;
-      this.translating = false;
-      this.progress = null;
     }
     this.sourcePath = newPath;
     if (this.entry) this.entry = { ...this.entry, sourcePath: newPath };
@@ -83,10 +83,9 @@ export class TranslationView extends ItemView {
 
   handleDelete(path: string): void {
     if (this.sourcePath !== path) return;
+    this.cancelActiveTranslation();
     this.generation += 1;
     this.sourceMissing = true;
-    this.translating = false;
-    this.progress = null;
     this.render();
   }
 
@@ -96,6 +95,7 @@ export class TranslationView extends ItemView {
   }
 
   protected override async onClose(): Promise<void> {
+    this.cancelActiveTranslation();
     this.generation += 1;
     this.renderComponent?.unload();
     this.renderComponent = null;
@@ -141,9 +141,11 @@ export class TranslationView extends ItemView {
     }
 
     const generation = ++this.generation;
+    const abortController = new AbortController();
+    this.abortController = abortController;
     this.translating = true;
+    this.partialMarkdown = "";
     this.errorMessage = "";
-    this.progress = null;
     this.render();
     try {
       const source = await this.app.vault.cachedRead(file);
@@ -155,11 +157,12 @@ export class TranslationView extends ItemView {
         provider,
         config,
         apiKey,
-        progress => {
+        partialMarkdown => {
           if (generation !== this.generation) return;
-          this.progress = progress;
-          this.render();
+          this.partialMarkdown = partialMarkdown;
+          this.schedulePartialRender();
         },
+        abortController.signal,
         () => generation === this.generation
       );
       if (generation !== this.generation) return;
@@ -167,13 +170,16 @@ export class TranslationView extends ItemView {
       if (generation !== this.generation) return;
       this.entry = entry;
       this.stale = false;
+      this.partialMarkdown = "";
     } catch (error) {
       if (generation !== this.generation) return;
+      this.partialMarkdown = "";
       this.errorMessage = error instanceof Error ? error.message : t("unknownError");
     } finally {
       if (generation === this.generation) {
+        this.clearPartialRenderTimer();
+        if (this.abortController === abortController) this.abortController = null;
         this.translating = false;
-        this.progress = null;
         this.render();
       }
     }
@@ -181,6 +187,8 @@ export class TranslationView extends ItemView {
 
   private render(): void {
     const container = this.contentEl;
+    this.renderComponent?.unload();
+    this.renderComponent = null;
     container.empty();
     container.addClass("translate-view");
 
@@ -191,6 +199,13 @@ export class TranslationView extends ItemView {
       .setDisabled(this.translating || this.sourceMissing)
       .onClick(() => { void this.translateCurrent(); });
     translateButton.buttonEl.addClass("translate-view__button");
+
+    if (this.translating) {
+      new ButtonComponent(toolbar)
+        .setButtonText(t("stopTranslation"))
+        .setWarning()
+        .onClick(() => this.stopTranslation());
+    }
 
     if (this.entry) {
       new ButtonComponent(toolbar)
@@ -203,11 +218,8 @@ export class TranslationView extends ItemView {
     }
 
     const status = container.createDiv({ cls: "translate-view__status" });
-    if (this.translating && this.progress) {
-      status.setText(t("translating", { completed: this.progress.completed, total: this.progress.total }));
-      const progress = status.createEl("progress");
-      progress.max = this.progress.total;
-      progress.value = this.progress.completed;
+    if (this.translating) {
+      status.setText(t("translating"));
     } else if (this.entry) {
       status.setText(t("status", {
         provider: this.plugin.providerDisplayName(this.entry.providerId),
@@ -224,18 +236,47 @@ export class TranslationView extends ItemView {
       new ButtonComponent(error).setButtonText(t("openSettings")).onClick(() => this.plugin.openSettings());
     }
 
-    if (!this.entry) {
+    const visibleMarkdown = this.translating && this.partialMarkdown
+      ? this.partialMarkdown
+      : this.entry?.translatedMarkdown;
+    if (!visibleMarkdown) {
       if (!this.translating && !this.errorMessage && !this.sourceMissing) {
         container.createDiv({ cls: "translate-view__empty", text: t("notTranslated") });
       }
       return;
     }
 
-    const markdownEl = container.createDiv({ cls: "translate-view__markdown markdown-rendered" });
-    this.renderComponent?.unload();
+    const readingView = container.createDiv({
+      cls: "translate-view__markdown markdown-reading-view"
+    });
+    const previewView = readingView.createDiv({
+      cls: "markdown-preview-view markdown-rendered node-insert-event"
+    });
+    this.syncReadingViewClasses(previewView);
+    const previewSizer = previewView.createDiv({
+      cls: "markdown-preview-sizer markdown-preview-section"
+    });
     this.renderComponent = new Component();
     this.renderComponent.load();
-    void MarkdownRenderer.render(this.app, this.entry.translatedMarkdown, markdownEl, this.sourcePath, this.renderComponent);
+    void MarkdownRenderer.render(this.app, visibleMarkdown, previewSizer, this.sourcePath, this.renderComponent);
+  }
+
+  private syncReadingViewClasses(previewView: HTMLElement): void {
+    const sourceView = this.app.workspace.getLeavesOfType("markdown")
+      .map(leaf => leaf.view)
+      .find((view): view is MarkdownView => view instanceof MarkdownView && view.file?.path === this.sourcePath);
+    const sourcePreview = sourceView?.containerEl.querySelector<HTMLElement>(".markdown-preview-view");
+    if (!sourcePreview) return;
+
+    for (const className of [
+      "is-readable-line-width",
+      "allow-fold-headings",
+      "allow-fold-lists",
+      "show-indentation-guide",
+      "show-properties"
+    ]) {
+      previewView.toggleClass(className, sourcePreview.hasClass(className));
+    }
   }
 
   private notice(container: HTMLElement, message: string, kind: "warning" | "error"): HTMLElement {
@@ -256,6 +297,36 @@ export class TranslationView extends ItemView {
     this.render();
     this.plugin.refreshSettingsCacheStats();
     new Notice(t("cacheDeleted"));
+  }
+
+  private schedulePartialRender(): void {
+    if (this.partialRenderTimer !== null) return;
+    this.partialRenderTimer = globalThis.setTimeout(() => {
+      this.partialRenderTimer = null;
+      if (this.translating) this.render();
+    }, 50);
+  }
+
+  private clearPartialRenderTimer(): void {
+    if (this.partialRenderTimer === null) return;
+    globalThis.clearTimeout(this.partialRenderTimer);
+    this.partialRenderTimer = null;
+  }
+
+  private cancelActiveTranslation(): void {
+    this.abortController?.abort();
+    this.abortController = null;
+    this.translating = false;
+    this.partialMarkdown = "";
+    this.clearPartialRenderTimer();
+  }
+
+  private stopTranslation(): void {
+    if (!this.translating) return;
+    this.cancelActiveTranslation();
+    this.generation += 1;
+    this.errorMessage = "";
+    this.render();
   }
 }
 

@@ -4,8 +4,7 @@ export type ProviderId =
   | "gemini"
   | "openrouter"
   | "xai"
-  | "openai-compatible"
-  | "plamo-cli";
+  | "openai-compatible";
 
 export interface ProviderConfig {
   id: ProviderId;
@@ -22,7 +21,6 @@ export interface TranslationUsage {
 export interface TranslationRequest {
   text: string;
   targetLanguage: string;
-  headingContext?: string;
 }
 
 export interface TranslationResult {
@@ -32,10 +30,15 @@ export interface TranslationResult {
   completedAt: number;
 }
 
+export interface TranslationOptions {
+  onPartial?: (text: string) => void;
+  signal?: AbortSignal;
+}
+
 export interface TranslationProvider {
   readonly id: ProviderId;
   validateConfig(config: ProviderConfig, apiKey: string | null): string | null;
-  translate(request: TranslationRequest, config: ProviderConfig, apiKey: string | null): Promise<TranslationResult>;
+  translate(request: TranslationRequest, config: ProviderConfig, apiKey: string | null, options?: TranslationOptions): Promise<TranslationResult>;
 }
 
 export interface CacheEntry {
@@ -62,9 +65,4 @@ export interface CacheLookup {
 
 export interface TranslationViewState {
   sourcePath: string;
-}
-
-export interface TranslationProgress {
-  completed: number;
-  total: number;
 }
