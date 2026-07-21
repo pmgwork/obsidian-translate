@@ -91,7 +91,10 @@ export default class TranslateViewPlugin extends Plugin {
       openai: "providerOpenAI",
       anthropic: "providerAnthropic",
       gemini: "providerGemini",
-      "openai-compatible": "providerCompatible"
+      openrouter: "providerOpenRouter",
+      xai: "providerXAI",
+      "openai-compatible": "providerCompatible",
+      "plamo-cli": "providerPlamoCli"
     };
     return t(keys[id]);
   }

@@ -25,10 +25,28 @@ export const DEFAULT_PROVIDER_CONFIGS: Record<ProviderId, ProviderConfig> = {
     endpoint: "https://generativelanguage.googleapis.com/v1beta/models",
     secretId: ""
   },
+  openrouter: {
+    id: "openrouter",
+    model: "anthropic/claude-haiku-4.5",
+    endpoint: "https://openrouter.ai/api/v1",
+    secretId: ""
+  },
+  xai: {
+    id: "xai",
+    model: "grok-4.5",
+    endpoint: "https://api.x.ai/v1",
+    secretId: ""
+  },
   "openai-compatible": {
     id: "openai-compatible",
     model: "",
     endpoint: "http://localhost:11434/v1",
+    secretId: ""
+  },
+  "plamo-cli": {
+    id: "plamo-cli",
+    model: "4bit",
+    endpoint: "plamo-translate",
     secretId: ""
   }
 };

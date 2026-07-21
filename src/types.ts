@@ -1,4 +1,11 @@
-export type ProviderId = "openai" | "anthropic" | "gemini" | "openai-compatible";
+export type ProviderId =
+  | "openai"
+  | "anthropic"
+  | "gemini"
+  | "openrouter"
+  | "xai"
+  | "openai-compatible"
+  | "plamo-cli";
 
 export interface ProviderConfig {
   id: ProviderId;

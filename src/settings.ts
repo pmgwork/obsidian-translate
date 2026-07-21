@@ -72,5 +72,11 @@ function stringOr(value: unknown, fallback: string): string {
 }
 
 function isProviderId(value: unknown): value is ProviderId {
-  return value === "openai" || value === "anthropic" || value === "gemini" || value === "openai-compatible";
+  return value === "openai"
+    || value === "anthropic"
+    || value === "gemini"
+    || value === "openrouter"
+    || value === "xai"
+    || value === "openai-compatible"
+    || value === "plamo-cli";
 }

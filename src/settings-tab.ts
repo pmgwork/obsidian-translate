@@ -33,7 +33,10 @@ export class TranslateViewSettingTab extends PluginSettingTab {
           openai: t("providerOpenAI"),
           anthropic: t("providerAnthropic"),
           gemini: t("providerGemini"),
-          "openai-compatible": t("providerCompatible")
+          openrouter: t("providerOpenRouter"),
+          xai: t("providerXAI"),
+          "openai-compatible": t("providerCompatible"),
+          "plamo-cli": t("providerPlamoCli")
         })
         .setValue(this.plugin.settings.activeProvider)
         .onChange(async value => {
@@ -43,27 +46,47 @@ export class TranslateViewSettingTab extends PluginSettingTab {
         }));
 
     const config = this.plugin.getActiveProviderConfig();
-    new Setting(containerEl)
-      .setName(t("model"))
-      .addText(text => text.setValue(config.model).onChange(async value => {
-        config.model = value.trim();
-        await this.plugin.saveSettings();
-      }));
-    new Setting(containerEl)
-      .setName(t("endpoint"))
-      .addText(text => text.setValue(config.endpoint).onChange(async value => {
-        config.endpoint = value.trim();
-        await this.plugin.saveSettings();
-      }));
-    new Setting(containerEl)
-      .setName(t("apiKey"))
-      .setDesc(t("apiKeyDesc"))
-      .addComponent(element => new SecretComponent(this.app, element)
-        .setValue(config.secretId)
-        .onChange(async value => {
-          config.secretId = value;
+    if (config.id === "plamo-cli") {
+      new Setting(containerEl).setDesc(t("plamoDesktopOnly"));
+      new Setting(containerEl)
+        .setName(t("plamoExecutable"))
+        .setDesc(t("plamoExecutableDesc"))
+        .addText(text => text.setValue(config.endpoint).onChange(async value => {
+          config.endpoint = value.trim();
           await this.plugin.saveSettings();
         }));
+      new Setting(containerEl)
+        .setName(t("plamoPrecision"))
+        .addDropdown(dropdown => dropdown
+          .addOptions({ "4bit": "4bit", "8bit": "8bit", bf16: "bf16" })
+          .setValue(config.model)
+          .onChange(async value => {
+            config.model = value;
+            await this.plugin.saveSettings();
+          }));
+    } else {
+      new Setting(containerEl)
+        .setName(t("model"))
+        .addText(text => text.setValue(config.model).onChange(async value => {
+          config.model = value.trim();
+          await this.plugin.saveSettings();
+        }));
+      new Setting(containerEl)
+        .setName(t("endpoint"))
+        .addText(text => text.setValue(config.endpoint).onChange(async value => {
+          config.endpoint = value.trim();
+          await this.plugin.saveSettings();
+        }));
+      new Setting(containerEl)
+        .setName(t("apiKey"))
+        .setDesc(t("apiKeyDesc"))
+        .addComponent(element => new SecretComponent(this.app, element)
+          .setValue(config.secretId)
+          .onChange(async value => {
+            config.secretId = value;
+            await this.plugin.saveSettings();
+          }));
+    }
 
     new Setting(containerEl).setName(t("targetLanguage")).setHeading();
     new Setting(containerEl)
