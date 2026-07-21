@@ -4,15 +4,15 @@ import { t } from "./i18n";
 import type { ProviderId } from "./types";
 
 const LANGUAGE_OPTIONS: Record<string, string> = {
-  Japanese: "日本語 / Japanese",
-  English: "英語 / English",
-  "Simplified Chinese": "簡体字中国語 / Simplified Chinese",
-  "Traditional Chinese": "繁体字中国語 / Traditional Chinese",
-  Korean: "韓国語 / Korean",
-  Spanish: "スペイン語 / Spanish",
-  French: "フランス語 / French",
-  German: "ドイツ語 / German",
-  custom: "その他 / Custom"
+  Japanese: "Japanese",
+  English: "English",
+  "Simplified Chinese": "Simplified Chinese",
+  "Traditional Chinese": "Traditional Chinese",
+  Korean: "Korean",
+  Spanish: "Spanish",
+  French: "French",
+  German: "German",
+  custom: "Custom"
 };
 
 export class TranslateViewSettingTab extends PluginSettingTab {

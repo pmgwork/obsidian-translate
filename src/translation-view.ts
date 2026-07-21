@@ -215,12 +215,12 @@ export class TranslationView extends ItemView {
 
     if (this.entry) {
       new ButtonComponent(toolbar)
-        .setButtonText(t("copyMarkdown"))
-        .onClick(() => { void this.copyMarkdown(); });
-      new ButtonComponent(toolbar)
         .setButtonText(t("deleteCache"))
         .setWarning()
         .onClick(() => { void this.deleteCache(); });
+      new ButtonComponent(toolbar)
+        .setButtonText(t("copyMarkdown"))
+        .onClick(() => { void this.copyMarkdown(); });
     }
 
     const status = container.createDiv({ cls: "translate-view__status" });
