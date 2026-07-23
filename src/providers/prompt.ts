@@ -5,5 +5,8 @@ Preserve Markdown syntax, whitespace structure, and every placeholder matching {
 Do not add explanations, fences, summaries, or commentary. Return only the translated Markdown document.`;
 
 export function createUserPrompt(request: TranslationRequest): string {
-  return `Target language: ${request.targetLanguage}\n\nMarkdown document:\n${request.text}`;
+  const dictionary = request.dictionary.length > 0
+    ? `\n\nRequired terminology (translate each source term using its target value whenever it appears in translatable prose):\n${JSON.stringify(request.dictionary)}`
+    : "";
+  return `Target language: ${request.targetLanguage}${dictionary}\n\nMarkdown document:\n${request.text}`;
 }

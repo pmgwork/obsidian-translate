@@ -71,3 +71,14 @@
     flex: 1 1 auto;
   }
 }
+.translate-view__dictionary {
+  width: 100%;
+  min-width: min(32rem, 100%);
+  font-family: var(--font-monospace);
+}
+
+.translate-view__secret-id {
+  margin-inline-end: var(--size-4-2);
+  color: var(--text-muted);
+  white-space: nowrap;
+}

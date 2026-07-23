@@ -16,6 +16,7 @@ Translate the active Obsidian note into a cached, read-only split view with Open
 - Stores translations in a device-local IndexedDB cache. Cached translations are not added to the vault or synced.
 - Detects changed notes and settings, then shows the previous translation as stale until you explicitly retranslate.
 - Stores API keys through Obsidian SecretStorage rather than `data.json`.
+- Supports a configurable JSON terminology dictionary in the plugin settings.
 - Provides a consistent English UI regardless of the Obsidian locale.
 
 ## Supported providers
@@ -46,6 +47,7 @@ Translate View requires Obsidian 1.11.4 or later.
 
 1. Open **Settings → Translate View**.
 2. Select a provider, model, target language, and a secret containing its API key.
+   Optionally enter a JSON terminology dictionary. Entries whose source and target are identical are preserved without translation.
 3. Open a Markdown note.
 4. Run **Translate current note** from the command palette or select the ribbon language icon.
 
@@ -91,6 +93,7 @@ Translate Viewは、開いているObsidianノートをLLM APIで翻訳し、PC�
 - 翻訳は端末ローカルのIndexedDBへ保存し、Vaultにはファイルを作成しない
 - 原文や設定の変更後は古い翻訳を警告付きで表示し、明示的に再翻訳するまでAPIを呼び出さない
 - APIキーはObsidian SecretStorageで管理
+- 設定画面のJSON用語辞書に対応。同じ語への変換は翻訳せず保持
 
 ### プライバシー
 

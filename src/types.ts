@@ -21,6 +21,12 @@ export interface TranslationUsage {
 export interface TranslationRequest {
   text: string;
   targetLanguage: string;
+  dictionary: TranslationDictionaryEntry[];
+}
+
+export interface TranslationDictionaryEntry {
+  source: string;
+  target: string;
 }
 
 export interface TranslationResult {
@@ -51,6 +57,8 @@ export interface CacheEntry {
   model: string;
   endpoint: string;
   promptVersion: number;
+  dictionaryHash: string;
+  protectedTermsHash: string;
   translatedMarkdown: string;
   usage: TranslationUsage;
   createdAt: number;

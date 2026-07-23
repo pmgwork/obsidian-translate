@@ -1,12 +1,18 @@
-import type { ProviderConfig, ProviderId } from "./types";
+import type { ProviderConfig, ProviderId, TranslationDictionaryEntry } from "./types";
 import { DEFAULT_PROVIDER_CONFIGS } from "./constants";
 
 export interface TranslateViewSettings {
   activeProvider: ProviderId;
   targetLanguage: string;
   customTargetLanguage: string;
+  conversionDictionary: string;
   cacheNamespace: string;
   providers: Record<ProviderId, ProviderConfig>;
+}
+
+export interface TranslationTerms {
+  dictionary: TranslationDictionaryEntry[];
+  protectedTerms: string[];
 }
 
 export interface PersistedPluginData {
@@ -24,6 +30,7 @@ export function createDefaultSettings(): TranslateViewSettings {
     activeProvider: "openai",
     targetLanguage: "Japanese",
     customTargetLanguage: "",
+    conversionDictionary: "",
     cacheNamespace: crypto.randomUUID(),
     providers: cloneDefaultProviders()
   };
@@ -51,9 +58,45 @@ export function mergeSettings(raw: unknown): TranslateViewSettings {
     activeProvider: providerId,
     targetLanguage: stringOr(candidate.targetLanguage, defaults.targetLanguage),
     customTargetLanguage: stringOr(candidate.customTargetLanguage, ""),
+    conversionDictionary: stringOr(candidate.conversionDictionary, ""),
     cacheNamespace: stringOr(candidate.cacheNamespace, defaults.cacheNamespace),
     providers
   };
+}
+
+export function parseConversionDictionary(value: string): TranslationDictionaryEntry[] {
+  const trimmedValue = value.trim();
+  if (!trimmedValue) return [];
+  try {
+    const parsed = JSON.parse(trimmedValue) as unknown;
+    if (!isRecord(parsed)) return [];
+    return Object.entries(parsed)
+      .filter((entry): entry is [string, string] => typeof entry[1] === "string")
+      .map(([source, target]) => ({ source: source.trim(), target: target.trim() }))
+      .filter(entry => entry.source.length > 0 && entry.target.length > 0);
+  } catch {
+    return [];
+  }
+}
+
+export function normalizeConversionDictionary(value: string): string {
+  return JSON.stringify(parseConversionDictionary(value));
+}
+
+export function parseTermsFile(value: string): TranslationTerms {
+  const parsed = JSON.parse(value) as unknown;
+  if (!isRecord(parsed)) throw new Error("The terms file must contain a JSON object.");
+  const entries = parseConversionDictionary(JSON.stringify(parsed));
+  return {
+    dictionary: entries.filter(entry => entry.source !== entry.target),
+    protectedTerms: uniqueTerms(entries
+      .filter(entry => entry.source === entry.target)
+      .map(entry => entry.source))
+  };
+}
+
+function uniqueTerms(terms: string[]): string[] {
+  return Array.from(new Set(terms.map(term => term.trim()).filter(term => term.length > 0)));
 }
 
 export function getEffectiveTargetLanguage(settings: TranslateViewSettings): string {

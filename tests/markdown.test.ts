@@ -79,4 +79,13 @@ unterminated fenced content`;
     expect(isMarkdownPath("attachments/example.pdf")).toBe(false);
     expect(isMarkdownPath("canvas.canvas")).toBe(false);
   });
+
+  it("preserves configured terms in prose without matching inside longer ASCII words", () => {
+    const source = "OpenAI and AI are tools. OpenAIは製品です。 The word PAIR stays visible.";
+    const protectedMarkdown = protectMarkdown(source, ["AI", "OpenAI"]);
+
+    expect(protectedMarkdown.text).not.toContain("OpenAI");
+    expect(protectedMarkdown.text).toContain("PAIR");
+    expect(restoreMarkdown(protectedMarkdown.text, protectedMarkdown)).toBe(source);
+  });
 });

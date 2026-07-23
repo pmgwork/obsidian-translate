@@ -18,6 +18,8 @@ function context(namespace: string, overrides: Partial<CacheContext> = {}): Cach
     targetLanguage: "Japanese",
     provider,
     promptVersion: 1,
+    dictionaryHash: "dictionary-a",
+    protectedTermsHash: "protected-terms-a",
     ...overrides
   };
 }
@@ -41,6 +43,14 @@ describe("TranslationCache", () => {
     const stale = await cache.lookup(context(namespace, { sourceHash: "hash-b" }));
     expect(stale.exact).toBeNull();
     expect(stale.stale?.translatedMarkdown).toBe("こんにちは");
+
+    const changedDictionary = await cache.lookup(context(namespace, { dictionaryHash: "dictionary-b" }));
+    expect(changedDictionary.exact).toBeNull();
+    expect(changedDictionary.stale?.translatedMarkdown).toBe("こんにちは");
+
+    const changedProtectedTerms = await cache.lookup(context(namespace, { protectedTermsHash: "protected-terms-b" }));
+    expect(changedProtectedTerms.exact).toBeNull();
+    expect(changedProtectedTerms.stale?.translatedMarkdown).toBe("こんにちは");
   });
 
   it("updates paths on rename and retains deleted-source translations", async () => {

@@ -3,11 +3,12 @@ import { TranslationCache, type CacheContext } from "./cache/cache";
 import { PROMPT_VERSION, VIEW_TYPE_TRANSLATION } from "./constants";
 import { t } from "./i18n";
 import { createProviders } from "./providers";
-import { createDefaultSettings, getEffectiveTargetLanguage, mergeSettings, type PersistedPluginData, type TranslateViewSettings } from "./settings";
+import { createDefaultSettings, getEffectiveTargetLanguage, mergeSettings, normalizeConversionDictionary, parseTermsFile, type PersistedPluginData, type TranslationTerms, type TranslateViewSettings } from "./settings";
 import { TranslateViewSettingTab } from "./settings-tab";
 import { TranslationView } from "./translation-view";
 import type { ProviderConfig, ProviderId } from "./types";
 import { isMarkdownPath } from "./utils/path";
+import { sha256 } from "./utils/hash";
 
 interface AppWithSetting extends App {
   setting: {
@@ -84,15 +85,30 @@ export default class TranslateViewPlugin extends Plugin {
     return this.settings.providers[this.settings.activeProvider];
   }
 
-  createCacheContext(sourcePath: string, sourceHash: string): CacheContext {
+  async createCacheContext(sourcePath: string, sourceHash: string, terms: TranslationTerms): Promise<CacheContext> {
     return {
       namespace: this.settings.cacheNamespace,
       sourcePath,
       sourceHash,
       targetLanguage: getEffectiveTargetLanguage(this.settings),
       provider: { ...this.getActiveProviderConfig() },
-      promptVersion: PROMPT_VERSION
+      promptVersion: PROMPT_VERSION,
+      dictionaryHash: await sha256(normalizeConversionDictionary(JSON.stringify(Object.fromEntries(
+        terms.dictionary.map(entry => [entry.source, entry.target])
+      )))),
+      protectedTermsHash: await sha256(JSON.stringify(terms.protectedTerms))
     };
+  }
+
+  getTranslationTerms(): TranslationTerms {
+    const value = this.settings.conversionDictionary.trim();
+    if (!value) return { dictionary: [], protectedTerms: [] };
+    try {
+      return parseTermsFile(value);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : "Invalid JSON.";
+      throw new Error(`Unable to read the conversion dictionary: ${detail}`);
+    }
   }
 
   providerDisplayName(id: ProviderId): string {

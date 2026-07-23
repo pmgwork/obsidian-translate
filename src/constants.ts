@@ -1,7 +1,7 @@
 import type { ProviderConfig, ProviderId } from "./types";
 
 export const VIEW_TYPE_TRANSLATION = "translate-view-result";
-export const PROMPT_VERSION = 2;
+export const PROMPT_VERSION = 3;
 export const CACHE_MAX_ENTRIES = 100;
 export const CACHE_MAX_BYTES = 50 * 1024 * 1024;
 

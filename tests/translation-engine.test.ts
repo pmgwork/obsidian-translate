@@ -19,7 +19,7 @@ describe("translation engine", () => {
       translate
     };
 
-    const result = await translateMarkdown(source, "Japanese", provider, config, null, () => undefined, undefined, () => true);
+    const result = await translateMarkdown(source, "Japanese", [], [], provider, config, null, () => undefined, undefined, () => true);
 
     expect(translate).toHaveBeenCalledOnce();
     expect(translate.mock.calls[0]?.[0].text).toHaveLength(source.length);
@@ -44,6 +44,8 @@ describe("translation engine", () => {
     const result = await translateMarkdown(
       "Hello https://example.com",
       "Japanese",
+      [],
+      [],
       provider,
       config,
       null,
@@ -71,6 +73,8 @@ describe("translation engine", () => {
     await translateMarkdown(
       "Hello https://example.com",
       "Japanese",
+      [],
+      [],
       provider,
       config,
       null,
@@ -89,7 +93,7 @@ describe("translation engine", () => {
       validateConfig: () => null,
       translate: () => Promise.reject(new Error("provider failed"))
     };
-    await expect(translateMarkdown("Hello", "Japanese", provider, config, null, () => undefined, undefined, () => true))
+    await expect(translateMarkdown("Hello", "Japanese", [], [], provider, config, null, () => undefined, undefined, () => true))
       .rejects.toThrow("provider failed");
   });
 });

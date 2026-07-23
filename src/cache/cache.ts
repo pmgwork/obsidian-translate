@@ -13,6 +13,8 @@ export interface CacheContext {
   targetLanguage: string;
   provider: ProviderConfig;
   promptVersion: number;
+  dictionaryHash: string;
+  protectedTermsHash: string;
 }
 
 export interface CacheStats {
@@ -56,6 +58,8 @@ export class TranslationCache {
       model: context.provider.model,
       endpoint: context.provider.endpoint,
       promptVersion: context.promptVersion,
+      dictionaryHash: context.dictionaryHash,
+      protectedTermsHash: context.protectedTermsHash,
       translatedMarkdown,
       usage,
       createdAt: now,
@@ -156,7 +160,9 @@ function matchesContext(entry: CacheEntry, context: CacheContext): boolean {
     && entry.providerId === context.provider.id
     && entry.model === context.provider.model
     && entry.endpoint === context.provider.endpoint
-    && entry.promptVersion === context.promptVersion;
+    && entry.promptVersion === context.promptVersion
+    && entry.dictionaryHash === context.dictionaryHash
+    && entry.protectedTermsHash === context.protectedTermsHash;
 }
 
 async function createEntryId(context: CacheContext): Promise<string> {
@@ -168,7 +174,9 @@ async function createEntryId(context: CacheContext): Promise<string> {
     context.provider.id,
     context.provider.model,
     context.provider.endpoint,
-    context.promptVersion
+    context.promptVersion,
+    context.dictionaryHash,
+    context.protectedTermsHash
   ]));
 }
 

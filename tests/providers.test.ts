@@ -6,9 +6,10 @@ import { OpenAICompatibleProvider } from "../src/providers/openai-compatible";
 import { OpenAIProvider } from "../src/providers/openai";
 import { OpenRouterProvider } from "../src/providers/openrouter";
 import { XAIProvider } from "../src/providers/xai";
+import { createUserPrompt } from "../src/providers/prompt";
 import type { ProviderConfig, TranslationProvider } from "../src/types";
 
-const request = { text: "# Hello", targetLanguage: "Japanese" };
+const request = { text: "# Hello", targetLanguage: "Japanese", dictionary: [] };
 
 function transportReturning(json: unknown, status = 200): { transport: HttpTransport; requests: Parameters<HttpTransport>[0][] } {
   const requests: Parameters<HttpTransport>[0][] = [];
@@ -38,6 +39,16 @@ async function translate(provider: TranslationProvider, config: ProviderConfig, 
 }
 
 describe("provider adapters", () => {
+  it("includes configured dictionary entries in the translation prompt", () => {
+    const prompt = createUserPrompt({
+      text: "An agent uses a workspace.",
+      targetLanguage: "Japanese",
+      dictionary: [{ source: "workspace", target: "ワークスペース" }]
+    });
+    expect(prompt).toContain('{"source":"workspace","target":"ワークスペース"}');
+    expect(prompt).toContain("An agent uses a workspace.");
+  });
+
   it("builds and parses an OpenAI Responses request", async () => {
     const fixture = transportReturning({
       output: [{ type: "message", content: [{ type: "output_text", text: "# こんにちは" }] }],

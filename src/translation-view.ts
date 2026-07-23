@@ -119,7 +119,17 @@ export class TranslationView extends ItemView {
     }
     this.sourceMissing = false;
     const source = await this.app.vault.cachedRead(file);
-    const context = this.plugin.createCacheContext(file.path, await sha256(source));
+    let terms;
+    try {
+      terms = this.plugin.getTranslationTerms();
+      this.errorMessage = "";
+    } catch (error) {
+      if (generation !== this.generation) return;
+      this.errorMessage = error instanceof Error ? error.message : t("unknownError");
+      this.render();
+      return;
+    }
+    const context = await this.plugin.createCacheContext(file.path, await sha256(source), terms);
     const lookup = await this.plugin.cache.lookup(context);
     if (generation !== this.generation) return;
     this.entry = lookup.exact ?? lookup.stale;
@@ -156,10 +166,13 @@ export class TranslationView extends ItemView {
     try {
       const source = await this.app.vault.cachedRead(file);
       const sourceHash = await sha256(source);
-      const context = this.plugin.createCacheContext(file.path, sourceHash);
+      const terms = this.plugin.getTranslationTerms();
+      const context = await this.plugin.createCacheContext(file.path, sourceHash, terms);
       const result = await translateMarkdown(
         source,
         getEffectiveTargetLanguage(this.plugin.settings),
+        terms.dictionary,
+        terms.protectedTerms,
         provider,
         config,
         apiKey,

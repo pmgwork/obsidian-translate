@@ -11,7 +11,7 @@ export class PlaceholderIntegrityError extends Error {
   }
 }
 
-export function protectMarkdown(markdown: string): ProtectedMarkdown {
+export function protectMarkdown(markdown: string, protectedTerms: string[] = []): ProtectedMarkdown {
   const nonce = crypto.randomUUID().replaceAll("-", "").slice(0, 12).toUpperCase();
   const placeholders = new Map<string, string>();
   let sequence = 0;
@@ -37,8 +37,50 @@ export function protectMarkdown(markdown: string): ProtectedMarkdown {
   text = text.replace(/https?:\/\/[^\s)>\]}]+/gi, protect);
   text = text.replace(/(^|[\s(])(#(?:[\p{L}\p{N}_/-]+))/gmu, (_match, prefix: string, tag: string) => `${prefix}${protect(tag)}`);
   text = text.replace(/<\/?[A-Za-z][^>]*>/g, protect);
+  text = protectConfiguredTerms(text, protectedTerms, protect);
 
   return { text, nonce, placeholders };
+}
+
+function protectConfiguredTerms(
+  text: string,
+  terms: string[],
+  protect: (value: string) => string
+): string {
+  const uniqueTerms = Array.from(new Set(terms.filter(term => term.length > 0)))
+    .sort((left, right) => right.length - left.length);
+  let output = text;
+  for (const term of uniqueTerms) {
+    const escaped = escapeRegExp(term);
+    const hasAsciiWordEdges = /^[A-Za-z0-9_].*[A-Za-z0-9_]$/.test(term);
+    const pattern = hasAsciiWordEdges
+      ? new RegExp(`(^|[^A-Za-z0-9_])(${escaped})(?![A-Za-z0-9_])`, "g")
+      : new RegExp(escaped, "g");
+    output = replaceOutsidePlaceholders(output, segment => segment.replace(
+      pattern,
+      hasAsciiWordEdges
+        ? (_match, prefix: string, value: string) => `${prefix}${protect(value)}`
+        : value => protect(value)
+    ));
+  }
+  return output;
+}
+
+function replaceOutsidePlaceholders(text: string, replace: (segment: string) => string): string {
+  const tokenPattern = /\{\{TVP_[A-F0-9]+_[0-9]{5}\}\}/g;
+  let output = "";
+  let offset = 0;
+  for (const match of text.matchAll(tokenPattern)) {
+    const index = match.index;
+    output += replace(text.slice(offset, index));
+    output += match[0];
+    offset = index + match[0].length;
+  }
+  return output + replace(text.slice(offset));
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 function protectDelimitedBlocks(text: string, protect: (value: string) => string): string {

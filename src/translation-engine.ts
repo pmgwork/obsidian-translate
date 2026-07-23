@@ -1,4 +1,4 @@
-import type { ProviderConfig, TranslationProvider, TranslationUsage } from "./types";
+import type { ProviderConfig, TranslationDictionaryEntry, TranslationProvider, TranslationUsage } from "./types";
 import { PlaceholderIntegrityError, protectMarkdown, restoreMarkdown, restorePartialMarkdown, validatePlaceholders } from "./markdown/protect";
 
 export interface EngineResult {
@@ -9,6 +9,8 @@ export interface EngineResult {
 export async function translateMarkdown(
   source: string,
   targetLanguage: string,
+  dictionary: TranslationDictionaryEntry[],
+  protectedTerms: string[],
   provider: TranslationProvider,
   config: ProviderConfig,
   apiKey: string | null,
@@ -17,8 +19,8 @@ export async function translateMarkdown(
   isCurrent: () => boolean
 ): Promise<EngineResult> {
   if (!isCurrent()) throw new Error("Translation superseded by a newer request.");
-  const protectedMarkdown = protectMarkdown(source);
-  const request = { text: protectedMarkdown.text, targetLanguage };
+  const protectedMarkdown = protectMarkdown(source, protectedTerms);
+  const request = { text: protectedMarkdown.text, targetLanguage, dictionary };
   const options = {
     signal,
     onPartial: (text: string): void => {

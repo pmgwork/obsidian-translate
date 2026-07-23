@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mergeSettings } from "../src/settings";
+import { mergeSettings, parseConversionDictionary, parseTermsFile } from "../src/settings";
 
 describe("settings migration", () => {
   it("adds first-class provider defaults to previously saved settings", () => {
@@ -35,5 +35,35 @@ describe("settings migration", () => {
 
   it("falls back to OpenAI when removed PLaMo settings are loaded", () => {
     expect(mergeSettings({ activeProvider: "plamo-cli" }).activeProvider).toBe("openai");
+  });
+
+  it("parses a JSON object as a conversion dictionary", () => {
+    expect(parseConversionDictionary(JSON.stringify({
+      affordance: "アフォーダンス",
+      EEG: "脳波(EEG)",
+      ignored: 42
+    }))).toEqual([
+      { source: "affordance", target: "アフォーダンス" },
+      { source: "EEG", target: "脳波(EEG)" }
+    ]);
+  });
+
+  it("rejects invalid JSON and the wrong JSON container type", () => {
+    expect(parseConversionDictionary('{ "affordance": }')).toEqual([]);
+    expect(parseConversionDictionary('["affordance", "BCI"]')).toEqual([]);
+  });
+
+  it("treats same-value dictionary entries as terms that must not be translated", () => {
+    expect(parseTermsFile(JSON.stringify({
+      affordance: "アフォーダンス",
+      EEG: "脳波(EEG)",
+      BCI: "BCI"
+    }))).toEqual({
+      dictionary: [
+        { source: "affordance", target: "アフォーダンス" },
+        { source: "EEG", target: "脳波(EEG)" }
+      ],
+      protectedTerms: ["BCI"]
+    });
   });
 });

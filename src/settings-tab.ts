@@ -60,12 +60,19 @@ export class TranslateViewSettingTab extends PluginSettingTab {
     new Setting(containerEl)
       .setName(t("apiKey"))
       .setDesc(t("apiKeyDesc"))
-      .addComponent(element => new SecretComponent(this.app, element)
-        .setValue(config.secretId)
-        .onChange(async value => {
-          config.secretId = value;
-          await this.plugin.saveSettings();
-        }));
+      .addComponent(element => {
+        const idEl = element.createEl("code", {
+          cls: "translate-view__secret-id",
+          text: secretIdLabel(config.secretId)
+        });
+        return new SecretComponent(this.app, element)
+          .setValue(config.secretId)
+          .onChange(async value => {
+            config.secretId = value;
+            idEl.setText(secretIdLabel(value));
+            await this.plugin.saveSettings();
+          });
+      });
 
     new Setting(containerEl).setName(t("targetLanguage")).setHeading();
     new Setting(containerEl)
@@ -88,6 +95,26 @@ export class TranslateViewSettingTab extends PluginSettingTab {
         }));
     }
 
+    new Setting(containerEl).setName(t("terminology")).setHeading();
+    new Setting(containerEl)
+      .setName(t("conversionDictionary"))
+      .setDesc(t("conversionDictionaryDesc"))
+      .addTextArea(text => {
+        text
+          .setValue(this.plugin.settings.conversionDictionary)
+          .onChange(async value => {
+            this.plugin.settings.conversionDictionary = value;
+            await this.plugin.saveSettings();
+          });
+        text.inputEl.placeholder = JSON.stringify({
+          affordance: "アフォーダンス",
+          EEG: "脳波(EEG)",
+          BCI: "BCI"
+        }, null, 2);
+        text.inputEl.rows = 12;
+        text.inputEl.addClass("translate-view__dictionary");
+      });
+
     new Setting(containerEl).setName(t("cache")).setHeading();
     const usage = new Setting(containerEl).setName(t("cache"));
     void this.plugin.cache.stats(this.plugin.settings.cacheNamespace).then(stats => {
@@ -107,4 +134,8 @@ function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
+}
+
+function secretIdLabel(secretId: string): string {
+  return secretId ? t("secretId", { id: secretId }) : t("noSecretId");
 }
