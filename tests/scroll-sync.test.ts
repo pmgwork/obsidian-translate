@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildScrollAnchorPoints, interpolateAnchors } from "../src/scroll-sync";
+import { alignedContentPaddings, buildBoundedScrollAnchorPoints, buildScrollAnchorPoints, interpolateAnchors } from "../src/scroll-sync";
 
 describe("scroll sync", () => {
   it("interpolates within corresponding heading segments", () => {
@@ -30,4 +30,33 @@ describe("scroll sync", () => {
 
     expect(points).toEqual({ source: [0, 200, 600, 1_000], translation: [0, 400, 800, 1_200] });
   });
+
+  it("adds bounded padding to whichever document starts higher", () => {
+    expect(alignedContentPaddings(24, 24, 180, 600, 700, 700)).toEqual({
+      source: 444,
+      translation: 24
+    });
+    expect(alignedContentPaddings(24, 24, 600, 180, 700, 700)).toEqual({
+      source: 24,
+      translation: 444
+    });
+    expect(alignedContentPaddings(24, 24, 100, 1_000, 500, 700)).toEqual({
+      source: 524,
+      translation: 24
+    });
+  });
+
+  it("maps a selected source interval to the full translation range", () => {
+    const points = buildBoundedScrollAnchorPoints([
+      { source: 500, translation: 300 }
+    ], 300, 900, 0, 1_200);
+
+    expect(points).toEqual({
+      source: [300, 500, 900],
+      translation: [0, 300, 1_200]
+    });
+    expect(interpolateAnchors(100, points.source, points.translation, 1_200)).toBe(0);
+    expect(interpolateAnchors(1_000, points.source, points.translation, 1_200)).toBe(1_200);
+  });
+
 });

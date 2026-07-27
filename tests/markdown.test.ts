@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PlaceholderIntegrityError, protectMarkdown, restoreMarkdown, validatePlaceholders } from "../src/markdown/protect";
+import { PlaceholderIntegrityError, protectMarkdown, restoreMarkdown } from "../src/markdown/protect";
 import { isMarkdownPath } from "../src/utils/path";
 
 describe("Markdown protection", () => {
@@ -41,12 +41,20 @@ console.log("do not translate");
     expect(restored).toContain("#topic");
   });
 
-  it("rejects missing, duplicated, reordered, or altered placeholders", () => {
+  it("accepts reordered placeholders but rejects missing, duplicated, or altered placeholders", () => {
     const protectedMarkdown = protectMarkdown("Visit https://example.com and `code`.");
     const tokens = Array.from(protectedMarkdown.placeholders.keys());
     expect(tokens).toHaveLength(2);
-    expect(() => restoreMarkdown(protectedMarkdown.text.replace(tokens[0] ?? "", ""), protectedMarkdown)).toThrow(PlaceholderIntegrityError);
-    expect(() => validatePlaceholders(protectedMarkdown.text, protectedMarkdown.text.replace(tokens[0] ?? "", tokens[1] ?? ""), protectedMarkdown.nonce)).toThrow(PlaceholderIntegrityError);
+    const first = tokens[0] ?? "";
+    const second = tokens[1] ?? "";
+    const reordered = protectedMarkdown.text
+      .replace(first, "__FIRST__")
+      .replace(second, first)
+      .replace("__FIRST__", second);
+    expect(restoreMarkdown(reordered, protectedMarkdown)).toBe("Visit `code` and https://example.com.");
+    expect(() => restoreMarkdown(protectedMarkdown.text.replace(first, ""), protectedMarkdown)).toThrow(PlaceholderIntegrityError);
+    expect(() => restoreMarkdown(protectedMarkdown.text.replace(first, second), protectedMarkdown)).toThrow(PlaceholderIntegrityError);
+    expect(() => restoreMarkdown(protectedMarkdown.text.replace(first, `${first.slice(0, -3)}999}}`), protectedMarkdown)).toThrow(PlaceholderIntegrityError);
   });
 
   it("preserves indented and variably closed fences, display math, and complex code spans", () => {

@@ -188,12 +188,3 @@ export function restorePartialMarkdown(translated: string, protectedMarkdown: Pr
   }
   return safePrefix;
 }
-
-export function validatePlaceholders(original: string, translated: string, nonce: string): void {
-  const tokenPattern = new RegExp(`\\{\\{TVP_${nonce}_[0-9]{5}\\}\\}`, "g");
-  const before = original.match(tokenPattern) ?? [];
-  const after = translated.match(tokenPattern) ?? [];
-  if (before.length !== after.length || before.some((token, index) => token !== after[index])) {
-    throw new PlaceholderIntegrityError();
-  }
-}

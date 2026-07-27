@@ -60,6 +60,7 @@ export interface CacheEntry {
   dictionaryHash: string;
   protectedTermsHash: string;
   translatedMarkdown: string;
+  translatedRange?: TranslatedRange;
   usage: TranslationUsage;
   createdAt: number;
   lastAccessedAt: number;
@@ -73,4 +74,17 @@ export interface CacheLookup {
 
 export interface TranslationViewState {
   sourcePath: string;
+  range?: OutlineRange;
+}
+
+export interface OutlineRange {
+  startHeadingIndex: number;
+  endHeadingIndex: number;
+}
+
+export interface TranslatedRange {
+  from: number;
+  to: number;
+  firstHeadingIndex: number;
+  headingCount: number;
 }

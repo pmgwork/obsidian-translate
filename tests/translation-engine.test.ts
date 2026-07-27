@@ -26,7 +26,7 @@ describe("translation engine", () => {
     expect(result.markdown).toBe(source);
   });
 
-  it("translates the entire document and retries once when a provider corrupts a protected placeholder", async () => {
+  it("rejects a corrupted protected placeholder without retrying", async () => {
     let calls = 0;
     const provider: TranslationProvider = {
       id: "openai-compatible",
@@ -34,14 +34,14 @@ describe("translation engine", () => {
       translate: request => {
         calls += 1;
         return Promise.resolve({
-          text: calls === 1 ? request.text.replace(/\{\{TVP_[^}]+\}\}/, "BROKEN") : request.text.replace("Hello", "こんにちは"),
+          text: request.text.replace(/\{\{TVP_[^}]+\}\}/, "BROKEN"),
           model: "test",
           usage: { inputTokens: 2, outputTokens: 2 },
           completedAt: Date.now()
         });
       }
     };
-    const result = await translateMarkdown(
+    await expect(translateMarkdown(
       "Hello https://example.com",
       "Japanese",
       [],
@@ -52,10 +52,8 @@ describe("translation engine", () => {
       () => undefined,
       undefined,
       () => true
-    );
-    expect(calls).toBe(2);
-    expect(result.markdown).toBe("こんにちは https://example.com");
-    expect(result.usage).toEqual({ inputTokens: 2, outputTokens: 2 });
+    )).rejects.toThrow("The translation changed protected Markdown placeholders.");
+    expect(calls).toBe(1);
   });
 
   it("restores protected Markdown before emitting live output", async () => {

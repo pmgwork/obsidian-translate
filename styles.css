@@ -15,6 +15,43 @@
   border-bottom: 1px solid var(--background-modifier-border);
 }
 
+.translate-view__toolbar-button {
+  display: inline-flex;
+  gap: var(--size-4-2);
+  align-items: center;
+}
+
+.translate-view__outline-range {
+  display: grid;
+  flex: 1 1 24rem;
+  grid-template-columns: minmax(8rem, 1fr) auto minmax(8rem, 1fr);
+  gap: var(--size-4-2);
+  align-items: center;
+  min-width: min(24rem, 100%);
+}
+
+.translate-view__outline-range select {
+  width: 100%;
+  min-width: 0;
+}
+
+.translate-view__range-arrow {
+  color: var(--text-faint);
+}
+
+.translate-view__range-empty {
+  grid-column: 1 / -1;
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+
+.translate-view__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--size-4-2);
+  align-items: center;
+}
+
 .translate-view__status {
   display: flex;
   gap: var(--size-4-2);
@@ -64,13 +101,9 @@
 .translate-view__markdown > .markdown-preview-view {
   height: 100%;
   overflow-y: auto;
+  overflow-anchor: none;
 }
 
-@media (max-width: 600px) {
-  .translate-view__toolbar > button {
-    flex: 1 1 auto;
-  }
-}
 .translate-view__dictionary {
   width: 100%;
   min-width: min(32rem, 100%);

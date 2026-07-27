@@ -27,6 +27,11 @@ describe("settings migration", () => {
       model: "grok-4.5",
       endpoint: "https://api.x.ai/v1"
     });
+    expect(settings.scrollSync).toBe(true);
+  });
+
+  it("preserves a disabled scroll synchronization preference", () => {
+    expect(mergeSettings({ scrollSync: false }).scrollSync).toBe(false);
   });
 
   it.each(["openrouter", "xai"] as const)("accepts %s as the active provider", activeProvider => {

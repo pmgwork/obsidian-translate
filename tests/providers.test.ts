@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { AnthropicProvider } from "../src/providers/anthropic";
 import { GeminiProvider } from "../src/providers/gemini";
-import { ProviderError, SseParser, postJsonWithRetry, type HttpResponse, type HttpTransport, type SseEvent, type SseRequest, type SseTransport } from "../src/providers/http";
+import { ProviderError, SseParser, postJson, type HttpTransport, type SseEvent, type SseRequest, type SseTransport } from "../src/providers/http";
 import { OpenAICompatibleProvider } from "../src/providers/openai-compatible";
 import { OpenAIProvider } from "../src/providers/openai";
 import { OpenRouterProvider } from "../src/providers/openrouter";
@@ -196,19 +196,11 @@ describe("desktop streaming", () => {
   });
 });
 
-describe("HTTP retry policy", () => {
-  it("retries 429 and 5xx, but not authentication errors", async () => {
-    vi.useFakeTimers();
-    const responses: HttpResponse[] = [
-      { status: 429, json: {}, text: "" },
-      { status: 503, json: {}, text: "" },
-      { status: 200, json: { ok: true }, text: "" }
-    ];
-    const transport = vi.fn<HttpTransport>(() => Promise.resolve(responses.shift() ?? { status: 500, json: {}, text: "" }));
-    const promise = postJsonWithRetry(transport, { url: "https://example.com", body: "{}" });
-    await vi.runAllTimersAsync();
-    await expect(promise).resolves.toMatchObject({ status: 200 });
-    expect(transport).toHaveBeenCalledTimes(3);
-    vi.useRealTimers();
+describe("HTTP request policy", () => {
+  it("does not automatically retry a retryable response", async () => {
+    const transport = vi.fn<HttpTransport>(() => Promise.resolve({ status: 503, json: {}, text: "" }));
+    await expect(postJson(transport, { url: "https://example.com", body: "{}" }))
+      .rejects.toMatchObject({ status: 503, retryable: true });
+    expect(transport).toHaveBeenCalledOnce();
   });
 });

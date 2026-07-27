@@ -1,7 +1,7 @@
-import { MarkdownView, Notice, Platform, Plugin, TFile, type App, type WorkspaceLeaf } from "obsidian";
+import { getLanguage, MarkdownView, Notice, Platform, Plugin, TFile, type App, type WorkspaceLeaf } from "obsidian";
 import { TranslationCache, type CacheContext } from "./cache/cache";
 import { PROMPT_VERSION, VIEW_TYPE_TRANSLATION } from "./constants";
-import { t } from "./i18n";
+import { setLocale, t } from "./i18n";
 import { createProviders } from "./providers";
 import { createDefaultSettings, getEffectiveTargetLanguage, mergeSettings, normalizeConversionDictionary, parseTermsFile, type PersistedPluginData, type TranslationTerms, type TranslateViewSettings } from "./settings";
 import { TranslateViewSettingTab } from "./settings-tab";
@@ -24,6 +24,7 @@ export default class TranslateViewPlugin extends Plugin {
   private settingTab: TranslateViewSettingTab | null = null;
 
   override async onload(): Promise<void> {
+    setLocale(getLanguage());
     await this.loadSettings();
     this.registerView(VIEW_TYPE_TRANSLATION, leaf => new TranslationView(leaf, this));
     this.settingTab = new TranslateViewSettingTab(this.app, this);
@@ -133,6 +134,12 @@ export default class TranslateViewPlugin extends Plugin {
     this.settingTab?.display();
   }
 
+  async setScrollSyncEnabled(enabled: boolean): Promise<void> {
+    this.settings.scrollSync = enabled;
+    await this.saveSettings();
+    for (const view of this.translationViews()) view.refreshScrollSync();
+  }
+
   private async loadSettings(): Promise<void> {
     this.settings = mergeSettings(await this.loadData() as unknown);
     await this.saveSettings();
@@ -149,13 +156,12 @@ export default class TranslateViewPlugin extends Plugin {
     await leaf.setViewState({ type: VIEW_TYPE_TRANSLATION, active: true, state: { sourcePath: file.path } });
     await this.app.workspace.revealLeaf(leaf);
     if (leaf.isDeferred) await leaf.loadIfDeferred();
-    if (leaf.view instanceof TranslationView) await leaf.view.showSource(file.path, true);
   }
 
   private syncTranslationViews(file: TFile): void {
     for (const view of this.translationViews()) {
       if (view.getState().sourcePath === file.path) continue;
-      void view.showSource(file.path, false);
+      void view.showSource(file.path);
     }
   }
 

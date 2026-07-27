@@ -140,36 +140,25 @@ export const desktopSseTransport: SseTransport = async (request, onEvent, signal
   });
 };
 
-export async function postJsonWithRetry(
+export async function postJson(
   transport: HttpTransport,
-  request: Omit<RequestUrlParam, "method" | "contentType" | "throw">,
-  maxRetries = 2
+  request: Omit<RequestUrlParam, "method" | "contentType" | "throw">
 ): Promise<HttpResponse> {
-  for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
-    let response: HttpResponse;
-    try {
-      response = await transport({
-        ...request,
-        method: "POST",
-        contentType: "application/json",
-        throw: false
-      });
-    } catch (error) {
-      if (attempt >= maxRetries) {
-        throw new ProviderError(messageFromUnknown(error), { retryable: true });
-      }
-      await delay(250 * 2 ** attempt);
-      continue;
-    }
-
-    if (response.status >= 200 && response.status < 300) return response;
-    const retryable = response.status === 429 || response.status >= 500;
-    if (!retryable || attempt >= maxRetries) {
-      throw new ProviderError(safeHttpMessage(response.status), { status: response.status, retryable });
-    }
-    await delay(250 * 2 ** attempt);
+  let response: HttpResponse;
+  try {
+    response = await transport({
+      ...request,
+      method: "POST",
+      contentType: "application/json",
+      throw: false
+    });
+  } catch (error) {
+    throw new ProviderError(messageFromUnknown(error), { retryable: true });
   }
-  throw new ProviderError("The provider request failed.");
+
+  if (response.status >= 200 && response.status < 300) return response;
+  const retryable = response.status === 429 || response.status >= 500;
+  throw new ProviderError(safeHttpMessage(response.status), { status: response.status, retryable });
 }
 
 export function requireRecord(value: unknown, message = "The provider returned an invalid response."): Record<string, unknown> {
@@ -214,8 +203,4 @@ function parseSseBlock(block: string): SseEvent | null {
 
 function messageFromUnknown(error: unknown): string {
   return error instanceof Error && error.message.trim() ? error.message : "The network request failed.";
-}
-
-function delay(milliseconds: number): Promise<void> {
-  return new Promise(resolve => globalThis.setTimeout(resolve, milliseconds));
 }

@@ -60,6 +60,21 @@ describe("TranslationCache", () => {
     expect((await cache.latest(namespace, "Archive/example.md"))?.translatedMarkdown).toBe("translated");
   });
 
+  it("stores the translated outline range with the cached Markdown", async () => {
+    const translatedRange = {
+      from: 20,
+      to: 80,
+      firstHeadingIndex: 1,
+      headingCount: 2
+    };
+    await cache.put(context(namespace), "selected headings", {}, translatedRange);
+
+    expect((await cache.lookup(context(namespace))).exact).toMatchObject({
+      translatedMarkdown: "selected headings",
+      translatedRange
+    });
+  });
+
   it("prunes least-recently-used entries by count", async () => {
     const small = new TranslationCache(2, 50 * 1024 * 1024);
     await small.put(context(namespace, { sourcePath: "one.md", sourceHash: "1" }), "one", {});

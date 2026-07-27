@@ -3,17 +3,19 @@ import type TranslateViewPlugin from "./main";
 import { t } from "./i18n";
 import type { ProviderId } from "./types";
 
-const LANGUAGE_OPTIONS: Record<string, string> = {
-  Japanese: "Japanese",
-  English: "English",
-  "Simplified Chinese": "Simplified Chinese",
-  "Traditional Chinese": "Traditional Chinese",
-  Korean: "Korean",
-  Spanish: "Spanish",
-  French: "French",
-  German: "German",
-  custom: "Custom"
-};
+function languageOptions(): Record<string, string> {
+  return {
+    Japanese: t("languageJapanese"),
+    English: t("languageEnglish"),
+    "Simplified Chinese": t("languageSimplifiedChinese"),
+    "Traditional Chinese": t("languageTraditionalChinese"),
+    Korean: t("languageKorean"),
+    Spanish: t("languageSpanish"),
+    French: t("languageFrench"),
+    German: t("languageGerman"),
+    custom: t("languageCustom")
+  };
+}
 
 export class TranslateViewSettingTab extends PluginSettingTab {
   constructor(app: App, private readonly plugin: TranslateViewPlugin) {
@@ -79,7 +81,7 @@ export class TranslateViewSettingTab extends PluginSettingTab {
       .setName(t("targetLanguage"))
       .setDesc(t("targetLanguageDesc"))
       .addDropdown(dropdown => dropdown
-        .addOptions(LANGUAGE_OPTIONS)
+        .addOptions(languageOptions())
         .setValue(this.plugin.settings.targetLanguage)
         .onChange(async value => {
           this.plugin.settings.targetLanguage = value;
@@ -106,11 +108,7 @@ export class TranslateViewSettingTab extends PluginSettingTab {
             this.plugin.settings.conversionDictionary = value;
             await this.plugin.saveSettings();
           });
-        text.inputEl.placeholder = JSON.stringify({
-          affordance: "アフォーダンス",
-          EEG: "脳波(EEG)",
-          BCI: "BCI"
-        }, null, 2);
+        text.inputEl.placeholder = t("conversionDictionaryPlaceholder");
         text.inputEl.rows = 12;
         text.inputEl.addClass("translate-view__dictionary");
       });

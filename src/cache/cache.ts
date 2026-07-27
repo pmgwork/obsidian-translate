@@ -1,5 +1,5 @@
 import { CACHE_MAX_BYTES, CACHE_MAX_ENTRIES } from "../constants";
-import type { CacheEntry, CacheLookup, ProviderConfig, TranslationUsage } from "../types";
+import type { CacheEntry, CacheLookup, ProviderConfig, TranslatedRange, TranslationUsage } from "../types";
 import { byteLength, sha256 } from "../utils/hash";
 
 const DATABASE_NAME = "translate-view-cache";
@@ -45,7 +45,12 @@ export class TranslationCache {
     return entry;
   }
 
-  async put(context: CacheContext, translatedMarkdown: string, usage: TranslationUsage): Promise<CacheEntry> {
+  async put(
+    context: CacheContext,
+    translatedMarkdown: string,
+    usage: TranslationUsage,
+    translatedRange?: TranslatedRange
+  ): Promise<CacheEntry> {
     const now = Date.now();
     const id = await createEntryId(context);
     const entry: CacheEntry = {
@@ -61,6 +66,7 @@ export class TranslationCache {
       dictionaryHash: context.dictionaryHash,
       protectedTermsHash: context.protectedTermsHash,
       translatedMarkdown,
+      translatedRange,
       usage,
       createdAt: now,
       lastAccessedAt: now,

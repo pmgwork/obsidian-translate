@@ -1,6 +1,6 @@
 import type { ProviderConfig, TranslationOptions, TranslationProvider, TranslationRequest, TranslationResult } from "../types";
 import { createUserPrompt, TRANSLATION_SYSTEM_PROMPT } from "./prompt";
-import { optionalNumber, postJsonWithRetry, ProviderError, requireArray, requireRecord, requireText, type HttpTransport, type SseTransport } from "./http";
+import { optionalNumber, postJson, ProviderError, requireArray, requireRecord, requireText, type HttpTransport, type SseTransport } from "./http";
 
 export class GeminiProvider implements TranslationProvider {
   readonly id = "gemini" as const;
@@ -21,7 +21,7 @@ export class GeminiProvider implements TranslationProvider {
       return this.translateStreaming(request, config, apiKey, options);
     }
     const base = config.endpoint.replace(/\/+$/, "");
-    const response = await postJsonWithRetry(this.transport, {
+    const response = await postJson(this.transport, {
       url: `${base}/${encodeURIComponent(config.model)}:generateContent`,
       headers: { "x-goog-api-key": apiKey ?? "" },
       body: JSON.stringify({

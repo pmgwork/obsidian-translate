@@ -8,16 +8,18 @@ Translate the active Obsidian note into a cached, read-only split view with Open
 ## Features
 
 - Opens the translation beside the source note on desktop and in a new tab on mobile.
+- Translates a contiguous range from one outline heading through another.
 - Keeps an open translation view in sync with the active Markdown note without starting translation automatically.
+- Lets you turn synchronized source/translation scrolling on or off from the view toolbar or plugin settings.
 - Streams translations into the view on desktop; mobile waits for the complete response.
 - Provides a stop button that cancels an active desktop stream without caching partial output.
 - Preserves frontmatter, code, math, URLs, tags, comments, embeds, and link destinations.
-- Translates each note in one request and validates protected placeholders before accepting a response.
+- Translates each note in one request.
 - Stores translations in a device-local IndexedDB cache. Cached translations are not added to the vault or synced.
 - Detects changed notes and settings, then shows the previous translation as stale until you explicitly retranslate.
 - Stores API keys through Obsidian SecretStorage rather than `data.json`.
 - Supports a configurable JSON terminology dictionary in the plugin settings.
-- Provides a consistent English UI regardless of the Obsidian locale.
+- Follows the Obsidian locale with English, Japanese, Simplified/Traditional Chinese, and Korean UI translations.
 
 ## Supported providers
 
@@ -49,7 +51,8 @@ Translate View requires Obsidian 1.11.4 or later.
 2. Select a provider, model, target language, and a secret containing its API key.
    Optionally enter a JSON terminology dictionary. Entries whose source and target are identical are preserved without translation.
 3. Open a Markdown note.
-4. Run **Translate current note** from the command palette or select the ribbon language icon.
+4. Run **Open translation view** from the command palette or select the ribbon language icon.
+5. Select the first and last outline headings, then select **Translate**. Opening the view never starts an API request automatically.
 
 An exact cached translation opens without an API request. If the note, target language, provider, model, endpoint, or translation prompt version changes, the old result is marked stale and is only replaced when you select **Retranslate**.
 
@@ -85,7 +88,9 @@ Translate Viewは、開いているObsidianノートをLLM APIで翻訳し、PC�
 ### 主な機能
 
 - OpenAI、Anthropic、Google Gemini、OpenRouter、xAI（Grok）、OpenAI互換APIに対応
+- アウトラインで指定した開始見出しから終了見出しまでを翻訳
 - 開いている翻訳ビューはアクティブなMarkdownノートへ追従し、自動では翻訳を開始しない
+- 原文と翻訳のスクロール追従を、ツールバーまたは設定画面からON/OFF可能
 - デスクトップ版では翻訳をリアルタイム表示し、モバイル版では完了後に一括表示
 - 翻訳中の停止ボタンで通信を中断し、途中結果をキャッシュせず破棄
 - frontmatter、コード、数式、URL、タグ、コメント、埋め込み、リンク先を保持

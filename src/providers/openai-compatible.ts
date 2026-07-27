@@ -1,6 +1,6 @@
 import type { ProviderConfig, TranslationOptions, TranslationProvider, TranslationRequest, TranslationResult } from "../types";
 import { createUserPrompt, TRANSLATION_SYSTEM_PROMPT } from "./prompt";
-import { optionalNumber, postJsonWithRetry, ProviderError, requireArray, requireRecord, requireText, type HttpTransport, type SseTransport } from "./http";
+import { optionalNumber, postJson, ProviderError, requireArray, requireRecord, requireText, type HttpTransport, type SseTransport } from "./http";
 
 export class ChatCompletionsProvider implements TranslationProvider {
   constructor(
@@ -25,7 +25,7 @@ export class ChatCompletionsProvider implements TranslationProvider {
     if (this.sseTransport && options?.onPartial) {
       return this.translateStreaming(request, config, headers, options);
     }
-    const response = await postJsonWithRetry(this.transport, {
+    const response = await postJson(this.transport, {
       url: `${config.endpoint.replace(/\/+$/, "")}/chat/completions`,
       headers,
       body: JSON.stringify({

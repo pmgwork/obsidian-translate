@@ -7,6 +7,7 @@ export interface TranslateViewSettings {
   customTargetLanguage: string;
   conversionDictionary: string;
   cacheNamespace: string;
+  scrollSync: boolean;
   providers: Record<ProviderId, ProviderConfig>;
 }
 
@@ -32,6 +33,7 @@ export function createDefaultSettings(): TranslateViewSettings {
     customTargetLanguage: "",
     conversionDictionary: "",
     cacheNamespace: crypto.randomUUID(),
+    scrollSync: true,
     providers: cloneDefaultProviders()
   };
 }
@@ -60,6 +62,7 @@ export function mergeSettings(raw: unknown): TranslateViewSettings {
     customTargetLanguage: stringOr(candidate.customTargetLanguage, ""),
     conversionDictionary: stringOr(candidate.conversionDictionary, ""),
     cacheNamespace: stringOr(candidate.cacheNamespace, defaults.cacheNamespace),
+    scrollSync: booleanOr(candidate.scrollSync, defaults.scrollSync),
     providers
   };
 }
@@ -112,6 +115,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function stringOr(value: unknown, fallback: string): string {
   return typeof value === "string" ? value : fallback;
+}
+
+function booleanOr(value: unknown, fallback: boolean): boolean {
+  return typeof value === "boolean" ? value : fallback;
 }
 
 function isProviderId(value: unknown): value is ProviderId {

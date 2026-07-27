@@ -1,5 +1,5 @@
 import type { ProviderConfig, TranslationDictionaryEntry, TranslationProvider, TranslationUsage } from "./types";
-import { PlaceholderIntegrityError, protectMarkdown, restoreMarkdown, restorePartialMarkdown, validatePlaceholders } from "./markdown/protect";
+import { protectMarkdown, restoreMarkdown, restorePartialMarkdown } from "./markdown/protect";
 
 export interface EngineResult {
   markdown: string;
@@ -27,14 +27,7 @@ export async function translateMarkdown(
       if (isCurrent()) onPartial(restorePartialMarkdown(text, protectedMarkdown));
     }
   };
-  let result = await provider.translate(request, config, apiKey, options);
-  try {
-    validatePlaceholders(protectedMarkdown.text, result.text, protectedMarkdown.nonce);
-  } catch (error) {
-    if (!(error instanceof PlaceholderIntegrityError)) throw error;
-    result = await provider.translate(request, config, apiKey, options);
-    validatePlaceholders(protectedMarkdown.text, result.text, protectedMarkdown.nonce);
-  }
+  const result = await provider.translate(request, config, apiKey, options);
   if (!isCurrent()) throw new Error("Translation superseded by a newer request.");
 
   return {

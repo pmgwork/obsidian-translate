@@ -1,6 +1,6 @@
 import type { ProviderConfig, TranslationOptions, TranslationProvider, TranslationRequest, TranslationResult } from "../types";
 import { createUserPrompt, TRANSLATION_SYSTEM_PROMPT } from "./prompt";
-import { optionalNumber, postJsonWithRetry, ProviderError, requireArray, requireRecord, requireText, type HttpTransport, type SseTransport } from "./http";
+import { optionalNumber, postJson, ProviderError, requireArray, requireRecord, requireText, type HttpTransport, type SseTransport } from "./http";
 
 export class OpenAIProvider implements TranslationProvider {
   readonly id = "openai" as const;
@@ -20,7 +20,7 @@ export class OpenAIProvider implements TranslationProvider {
     if (this.sseTransport && options?.onPartial) {
       return this.translateStreaming(request, config, apiKey, options);
     }
-    const response = await postJsonWithRetry(this.transport, {
+    const response = await postJson(this.transport, {
       url: config.endpoint,
       headers: { Authorization: `Bearer ${apiKey ?? ""}` },
       body: JSON.stringify({

@@ -1,16 +1,19 @@
-import { ButtonComponent, Component, ItemView, MarkdownRenderer, MarkdownView, Notice, TFile, type ViewStateResult, type WorkspaceLeaf } from "obsidian";
+import { ButtonComponent, Component, DropdownComponent, ItemView, MarkdownRenderer, MarkdownView, Notice, TFile, type HeadingCache, type ViewStateResult, type WorkspaceLeaf } from "obsidian";
 import type TranslateViewPlugin from "./main";
 import { VIEW_TYPE_TRANSLATION } from "./constants";
 import { t } from "./i18n";
+import { PlaceholderIntegrityError } from "./markdown/protect";
+import { createTranslatedRange, FIRST_HEADING_RANGE, readOutlineRange } from "./outline-range";
 import { getEffectiveTargetLanguage } from "./settings";
-import { buildScrollAnchorPoints, interpolateAnchors, type ScrollAnchorPair, type ScrollAnchorPoints } from "./scroll-sync";
-import type { CacheEntry, TranslationViewState } from "./types";
+import { alignedContentPaddings, buildBoundedScrollAnchorPoints, buildScrollAnchorPoints, interpolateAnchors, type ScrollAnchorPair, type ScrollAnchorPoints } from "./scroll-sync";
+import type { CacheEntry, OutlineRange, TranslationViewState } from "./types";
 import { sha256 } from "./utils/hash";
 import { isMarkdownPath } from "./utils/path";
 import { translateMarkdown } from "./translation-engine";
 
 export class TranslationView extends ItemView {
   private sourcePath = "";
+  private outlineRange: OutlineRange = FIRST_HEADING_RANGE;
   private entry: CacheEntry | null = null;
   private stale = false;
   private sourceMissing = false;
@@ -45,35 +48,43 @@ export class TranslationView extends ItemView {
   }
 
   override getState(): Record<string, unknown> {
-    return { sourcePath: this.sourcePath } satisfies TranslationViewState;
+    return {
+      sourcePath: this.sourcePath,
+      range: this.outlineRange
+    } satisfies TranslationViewState;
   }
 
   override async setState(state: unknown, result: ViewStateResult): Promise<void> {
     await super.setState(state, result);
     const path = readSourcePath(state);
-    if (path) await this.showSource(path, false);
+    if (path) await this.showSource(path, readOutlineRange(state));
   }
 
-  async showSource(sourcePath: string, translateIfMissing: boolean): Promise<void> {
+  async showSource(sourcePath: string, range: OutlineRange = FIRST_HEADING_RANGE): Promise<void> {
     if (!isMarkdownPath(sourcePath)) return;
     this.cancelActiveTranslation();
     this.generation += 1;
     this.sourcePath = sourcePath;
+    this.outlineRange = range;
     this.entry = null;
     this.stale = false;
     this.sourceMissing = false;
     this.partialMarkdown = "";
     this.errorMessage = "";
-    await this.loadCache(translateIfMissing);
+    await this.loadCache();
   }
 
   async refreshForChange(): Promise<void> {
     if (!this.sourcePath) return;
     if (this.translating) {
       this.cancelActiveTranslation();
-      this.generation += 1;
     }
-    await this.loadCache(false);
+    this.generation += 1;
+    await this.loadCache();
+  }
+
+  refreshScrollSync(): void {
+    this.render();
   }
 
   handleRename(oldPath: string, newPath: string): void {
@@ -108,12 +119,16 @@ export class TranslationView extends ItemView {
     await super.onClose();
   }
 
-  private async loadCache(translateIfMissing: boolean): Promise<void> {
+  private async loadCache(): Promise<void> {
     const generation = this.generation;
     const file = this.app.vault.getAbstractFileByPath(this.sourcePath);
     if (!(file instanceof TFile) || !isMarkdownPath(file.path)) {
       this.sourceMissing = true;
-      this.entry = await this.plugin.cache.latest(this.plugin.settings.cacheNamespace, this.sourcePath);
+      const cachedEntry = await this.plugin.cache.latest(
+        this.plugin.settings.cacheNamespace,
+        this.sourcePath
+      );
+      this.entry = cachedEntry?.translatedRange ? cachedEntry : null;
       if (generation === this.generation) this.render();
       return;
     }
@@ -129,13 +144,24 @@ export class TranslationView extends ItemView {
       this.render();
       return;
     }
-    const context = await this.plugin.createCacheContext(file.path, await sha256(source), terms);
+    const context = await this.plugin.createCacheContext(
+      file.path,
+      await sha256(source),
+      terms
+    );
     const lookup = await this.plugin.cache.lookup(context);
     if (generation !== this.generation) return;
-    this.entry = lookup.exact ?? lookup.stale;
-    this.stale = !lookup.exact && Boolean(lookup.stale);
+    const cachedEntry = lookup.exact ?? lookup.stale;
+    this.entry = cachedEntry?.translatedRange ? cachedEntry : null;
+    this.stale = Boolean(this.entry && !lookup.exact);
+    if (this.entry?.translatedRange) {
+      this.outlineRange = {
+        startHeadingIndex: this.entry.translatedRange.firstHeadingIndex,
+        endHeadingIndex: this.entry.translatedRange.firstHeadingIndex
+          + Math.max(0, this.entry.translatedRange.headingCount - 1)
+      };
+    }
     this.render();
-    if (!this.entry && translateIfMissing) await this.translateCurrent();
   }
 
   private async translateCurrent(): Promise<void> {
@@ -166,10 +192,22 @@ export class TranslationView extends ItemView {
     try {
       const source = await this.app.vault.cachedRead(file);
       const sourceHash = await sha256(source);
+      const cachedSourceHeadings = this.app.metadataCache.getFileCache(file)?.headings;
+      const sourceHeadingOffsets = (cachedSourceHeadings ?? markdownHeadings(source))
+        .map(heading => "position" in heading ? heading.position.start.offset : heading.offset ?? 0);
+      const translatedRange = createTranslatedRange(
+        source.length,
+        this.outlineRange,
+        sourceHeadingOffsets
+      );
+      if (!translatedRange) {
+        this.errorMessage = t("noHeadings");
+        return;
+      }
       const terms = this.plugin.getTranslationTerms();
       const context = await this.plugin.createCacheContext(file.path, sourceHash, terms);
       const result = await translateMarkdown(
-        source,
+        source.slice(translatedRange.from, translatedRange.to),
         getEffectiveTargetLanguage(this.plugin.settings),
         terms.dictionary,
         terms.protectedTerms,
@@ -185,7 +223,7 @@ export class TranslationView extends ItemView {
         () => generation === this.generation
       );
       if (generation !== this.generation) return;
-      const entry = await this.plugin.cache.put(context, result.markdown, result.usage);
+      const entry = await this.plugin.cache.put(context, result.markdown, result.usage, translatedRange);
       if (generation !== this.generation) return;
       this.entry = entry;
       this.stale = false;
@@ -193,7 +231,9 @@ export class TranslationView extends ItemView {
     } catch (error) {
       if (generation !== this.generation) return;
       this.partialMarkdown = "";
-      this.errorMessage = error instanceof Error ? error.message : t("unknownError");
+      this.errorMessage = error instanceof PlaceholderIntegrityError
+        ? t("unknownError")
+        : error instanceof Error ? error.message : t("unknownError");
     } finally {
       if (generation === this.generation) {
         this.clearPartialRenderTimer();
@@ -214,28 +254,83 @@ export class TranslationView extends ItemView {
     container.addClass("translate-view");
 
     const toolbar = container.createDiv({ cls: "translate-view__toolbar" });
-    const translateButton = new ButtonComponent(toolbar)
-      .setButtonText(this.entry ? t("retranslate") : t("translate"))
-      .setCta()
-      .setDisabled(this.translating || this.sourceMissing)
-      .onClick(() => { void this.translateCurrent(); });
-    translateButton.buttonEl.addClass("translate-view__button");
-
-    if (this.translating) {
-      new ButtonComponent(toolbar)
-        .setButtonText(t("stopTranslation"))
-        .setWarning()
-        .onClick(() => this.stopTranslation());
+    const outlineHeadings = this.outlineHeadings();
+    const rangeControl = toolbar.createDiv({ cls: "translate-view__outline-range" });
+    const outlineOptions = Object.fromEntries(outlineHeadings.map((heading, index) => [
+      String(index),
+      `${"\u00a0\u00a0".repeat(Math.max(0, heading.level - 1))}${heading.text}`
+    ]));
+    if (outlineHeadings.length > 0) {
+      const startHeadingIndex = Math.min(this.outlineRange.startHeadingIndex, outlineHeadings.length - 1);
+      const endHeadingIndex = Math.min(
+        Math.max(startHeadingIndex, this.outlineRange.endHeadingIndex),
+        outlineHeadings.length - 1
+      );
+      const startDropdown = new DropdownComponent(rangeControl)
+        .addOptions(outlineOptions)
+        .setValue(String(startHeadingIndex))
+        .setDisabled(this.translating)
+        .onChange(value => this.changeOutlineBoundary("start", Number(value)));
+      startDropdown.selectEl.setAttribute("aria-label", t("rangeStart"));
+      rangeControl.createSpan({
+        cls: "translate-view__range-arrow",
+        text: "→",
+        attr: { "aria-hidden": "true" }
+      });
+      const endDropdown = new DropdownComponent(rangeControl)
+        .addOptions(outlineOptions)
+        .setValue(String(endHeadingIndex))
+        .setDisabled(this.translating)
+        .onChange(value => this.changeOutlineBoundary("end", Number(value)));
+      endDropdown.selectEl.setAttribute("aria-label", t("rangeEnd"));
+    } else {
+      rangeControl.createSpan({ cls: "translate-view__range-empty", text: t("noHeadings") });
     }
 
+    const actions = toolbar.createDiv({ cls: "translate-view__actions" });
+    const translateLabel = this.entry ? t("retranslate") : t("translate");
+    const translateButton = new ButtonComponent(actions)
+      .setIcon(this.entry ? "refresh-cw" : "languages")
+      .setTooltip(translateLabel)
+      .setClass("translate-view__toolbar-button")
+      .setCta()
+      .setDisabled(this.translating || this.sourceMissing || outlineHeadings.length === 0)
+      .onClick(() => { void this.translateCurrent(); });
+    translateButton.buttonEl.createSpan({ text: translateLabel });
+    translateButton.buttonEl.setAttribute("aria-label", translateLabel);
+
     if (this.entry) {
-      new ButtonComponent(toolbar)
-        .setButtonText(t("deleteCache"))
-        .setWarning()
+      const deleteButton = new ButtonComponent(actions)
+        .setIcon("trash-2")
+        .setTooltip(t("deleteCache"))
+        .setClass("translate-view__toolbar-button")
         .onClick(() => { void this.deleteCache(); });
-      new ButtonComponent(toolbar)
-        .setButtonText(t("copyMarkdown"))
-        .onClick(() => { void this.copyMarkdown(); });
+      deleteButton.buttonEl.createSpan({ text: t("deleteCache") });
+      deleteButton.buttonEl.setAttribute("aria-label", t("deleteCache"));
+    }
+
+    if (this.entry && !this.translating) {
+      const scrollSyncLabel = this.plugin.settings.scrollSync ? t("scrollSyncOn") : t("scrollSyncOff");
+      const scrollSyncButton = new ButtonComponent(actions)
+        .setIcon(this.plugin.settings.scrollSync ? "link-2" : "unlink")
+        .setTooltip(scrollSyncLabel)
+        .setClass("translate-view__toolbar-button")
+        .onClick(() => {
+          void this.plugin.setScrollSyncEnabled(!this.plugin.settings.scrollSync);
+        });
+      scrollSyncButton.buttonEl.createSpan({ text: scrollSyncLabel });
+      scrollSyncButton.buttonEl.setAttribute("aria-label", scrollSyncLabel);
+    }
+
+    if (this.translating) {
+      const stopButton = new ButtonComponent(actions)
+        .setIcon("square")
+        .setTooltip(t("stopTranslation"))
+        .setClass("translate-view__toolbar-button")
+        .setWarning()
+        .onClick(() => this.stopTranslation());
+      stopButton.buttonEl.createSpan({ text: t("stopTranslation") });
+      stopButton.buttonEl.setAttribute("aria-label", t("stopTranslation"));
     }
 
     const status = container.createDiv({ cls: "translate-view__status" });
@@ -285,7 +380,9 @@ export class TranslationView extends ItemView {
     void MarkdownRenderer.render(this.app, visibleMarkdown, previewSizer, this.sourcePath, renderComponent)
       .then(() => {
         if (this.renderComponent === renderComponent && previewView.isConnected) {
-          this.setupScrollSync(previewView, renderComponent);
+          if (this.plugin.settings.scrollSync && !this.translating) {
+            this.setupScrollSync(previewView, renderComponent);
+          }
         }
       });
   }
@@ -315,47 +412,92 @@ export class TranslationView extends ItemView {
     if (!sourceScroller) return;
     const translationSizer = translationScroller.querySelector<HTMLElement>(".markdown-preview-sizer");
     if (!translationSizer) return;
+    const sourceSizer = sourceScroller.querySelector<HTMLElement>(".cm-sizer, .markdown-preview-sizer");
+    if (!sourceSizer) return;
 
     let syncing = false;
     let lastDriverIsSource = true;
     let releaseFrame = 0;
     let refreshFrame = 0;
-    const sourceOutline = markdownHeadingTexts(sourceView.editor.getValue());
-    const translationHeadings = Array.from(
-      translationScroller.querySelectorAll<HTMLElement>("h1, h2, h3, h4, h5, h6")
-    );
+    const cachedHeadings = sourceView.file
+      ? this.app.metadataCache.getFileCache(sourceView.file)?.headings
+      : undefined;
+    const allSourceHeadings = (cachedHeadings ?? markdownHeadings(sourceView.editor.getValue()))
+      .map(headingDescriptor);
+    const displayedRange = this.entry?.translatedRange;
+    const firstHeadingIndex = displayedRange?.firstHeadingIndex ?? 0;
+    const headingCount = displayedRange?.headingCount ?? allSourceHeadings.length;
+    const sourceOutline = allSourceHeadings.slice(firstHeadingIndex, firstHeadingIndex + headingCount);
+    const nextSourceHeading = allSourceHeadings[firstHeadingIndex + headingCount];
+    const translationHeadings = documentHeadings(translationScroller, "h1, h2, h3, h4, h5, h6");
+    const headingCountsMatch = sourceOutline.length === translationHeadings.length;
     const sourceAnchors = new Map<number, number>();
-    const basePaddingTop = Number.parseFloat(globalThis.getComputedStyle(translationSizer).paddingTop) || 0;
+    let nextSourceHeadingOffset: number | null = null;
+    let viewportStartsAligned = false;
+    const sourceInlineMarginTop = sourceScroller.style.marginTop;
+    const sourceInlineHeight = sourceScroller.style.height;
+    const sourceBaseMarginTop = Number.parseFloat(globalThis.getComputedStyle(sourceScroller).marginTop) || 0;
+    const translationBasePaddingTop = Number.parseFloat(globalThis.getComputedStyle(translationSizer).paddingTop) || 0;
 
     const captureSourceAnchors = (): void => {
       const usedIndexes = new Set<number>();
       const scrollerTop = sourceScroller.getBoundingClientRect().top;
-      for (const heading of sourceScroller.querySelectorAll<HTMLElement>(
+      for (const heading of documentHeadings(
+        sourceScroller,
         "h1, h2, h3, h4, h5, h6, .HyperMD-header"
       )) {
         const text = visibleHeadingText(heading);
-        const index = sourceOutline.findIndex((outlineHeading, headingIndex) =>
-          !usedIndexes.has(headingIndex) && outlineHeading === text
-        );
+        const level = visibleHeadingLevel(heading);
+        if (nextSourceHeading
+          && nextSourceHeadingOffset === null
+          && nextSourceHeading.text === text
+          && (level === 0 || nextSourceHeading.level === level)) {
+          nextSourceHeadingOffset = headingScrollOffset(heading, sourceScroller);
+        }
+        const candidates = sourceOutline
+          .map((outlineHeading, headingIndex) => ({ outlineHeading, headingIndex }))
+          .filter(({ outlineHeading, headingIndex }) =>
+            !usedIndexes.has(headingIndex)
+            && outlineHeading.text === text
+            && (level === 0 || outlineHeading.level === level)
+          );
+        const index = candidates.find(({ headingIndex }) => !sourceAnchors.has(headingIndex))?.headingIndex
+          ?? candidates[0]?.headingIndex
+          ?? -1;
         if (index < 0) continue;
         usedIndexes.add(index);
         sourceAnchors.set(index, headingVisualTop(heading) - scrollerTop + sourceScroller.scrollTop);
       }
     };
 
-    const alignFirstHeading = (): void => {
-      const sourceOffset = sourceAnchors.get(0);
-      const translationHeading = translationHeadings[0];
-      if (sourceOffset === undefined || !translationHeading) return;
-      const currentPaddingTop = Number.parseFloat(globalThis.getComputedStyle(translationSizer).paddingTop) || 0;
-      const translationOffsetAtBase = headingScrollOffset(translationHeading, translationScroller)
-        - (currentPaddingTop - basePaddingTop);
-      const sourceTopAtStart = sourceScroller.getBoundingClientRect().top + sourceOffset;
-      const translationTopAtBase = translationScroller.getBoundingClientRect().top + translationOffsetAtBase;
-      const paddingTop = basePaddingTop + Math.max(0, sourceTopAtStart - translationTopAtBase);
-      if (Math.abs(currentPaddingTop - paddingTop) > 0.5) {
-        translationSizer.style.paddingTop = `${paddingTop}px`;
+    const alignViewportStarts = (): void => {
+      if (viewportStartsAligned) return;
+      const currentSourceMargin = Number.parseFloat(globalThis.getComputedStyle(sourceScroller).marginTop) || 0;
+      const currentTranslationPadding = Number.parseFloat(globalThis.getComputedStyle(translationSizer).paddingTop) || 0;
+      const sourceViewportTopAtBase = sourceScroller.getBoundingClientRect().top
+        - (currentSourceMargin - sourceBaseMarginTop);
+      const padding = alignedContentPaddings(
+        sourceBaseMarginTop,
+        translationBasePaddingTop,
+        sourceViewportTopAtBase,
+        translationScroller.getBoundingClientRect().top + translationBasePaddingTop,
+        sourceScroller.clientHeight,
+        translationScroller.clientHeight
+      );
+      if (Math.abs(currentSourceMargin - padding.source) > 0.5) {
+        const extraOffset = Math.max(0, padding.source - sourceBaseMarginTop);
+        sourceScroller.style.marginTop = `${padding.source}px`;
+        sourceScroller.style.height = extraOffset > 0
+          ? `calc(100% - ${extraOffset}px)`
+          : sourceInlineHeight;
       }
+      if (Math.abs(currentTranslationPadding - padding.translation) > 0.5) {
+        translationSizer.style.paddingTop = `${padding.translation}px`;
+      }
+      viewportStartsAligned = true;
+      sourceAnchors.clear();
+      nextSourceHeadingOffset = null;
+      captureSourceAnchors();
     };
 
     const anchorPairs = (): ScrollAnchorPoints => {
@@ -372,7 +514,26 @@ export class TranslationView extends ItemView {
         })
         .filter((pair): pair is ScrollAnchorPair => pair !== null)
         .sort((a, b) => a.source - b.source);
-      return buildScrollAnchorPoints(pairs, sourceMax, translationMax);
+      if (displayedRange) {
+        const sourceStart = Math.min(sourceMax, Math.max(0, sourceAnchors.get(0) ?? 0));
+        const sourceEnd = Math.min(
+          sourceMax,
+          Math.max(
+            sourceStart < sourceMax ? sourceStart + 1 : sourceStart,
+            nextSourceHeadingOffset === null
+              ? sourceMax
+              : nextSourceHeadingOffset - sourceScroller.clientHeight
+          )
+        );
+        return buildBoundedScrollAnchorPoints(
+          headingCountsMatch ? pairs : [],
+          sourceStart,
+          sourceEnd,
+          0,
+          translationMax
+        );
+      }
+      return buildScrollAnchorPoints(headingCountsMatch ? pairs : [], sourceMax, translationMax);
     };
 
     const sync = (fromSource: boolean, refine = true): void => {
@@ -380,7 +541,7 @@ export class TranslationView extends ItemView {
       lastDriverIsSource = fromSource;
       syncing = true;
       captureSourceAnchors();
-      alignFirstHeading();
+      alignViewportStarts();
       const pairs = anchorPairs();
       if (fromSource) {
         translationScroller.scrollTop = interpolateAnchors(
@@ -409,6 +570,7 @@ export class TranslationView extends ItemView {
       globalThis.cancelAnimationFrame(refreshFrame);
       refreshFrame = globalThis.requestAnimationFrame(() => {
         sourceAnchors.clear();
+        viewportStartsAligned = false;
         sync(lastDriverIsSource);
       });
     };
@@ -428,9 +590,11 @@ export class TranslationView extends ItemView {
       modeObserver.disconnect();
       globalThis.cancelAnimationFrame(releaseFrame);
       globalThis.cancelAnimationFrame(refreshFrame);
+      sourceScroller.style.marginTop = sourceInlineMarginTop;
+      sourceScroller.style.height = sourceInlineHeight;
     });
     captureSourceAnchors();
-    alignFirstHeading();
+    alignViewportStarts();
     sync(true);
   }
 
@@ -440,14 +604,40 @@ export class TranslationView extends ItemView {
       .find((view): view is MarkdownView => view instanceof MarkdownView && view.file?.path === this.sourcePath);
   }
 
-  private notice(container: HTMLElement, message: string, kind: "warning" | "error"): HTMLElement {
-    return container.createDiv({ cls: `translate-view__notice translate-view__notice--${kind}`, text: message });
+  private outlineHeadings(): { text: string; level: number }[] {
+    const file = this.app.vault.getAbstractFileByPath(this.sourcePath);
+    const cachedHeadings = file instanceof TFile
+      ? this.app.metadataCache.getFileCache(file)?.headings
+      : undefined;
+    if (cachedHeadings) return cachedHeadings.map(headingDescriptor);
+    const sourceView = this.sourceMarkdownView();
+    if (!sourceView) return [];
+    return markdownHeadings(sourceView.editor.getValue()).map(headingDescriptor);
   }
 
-  private async copyMarkdown(): Promise<void> {
-    if (!this.entry) return;
-    await navigator.clipboard.writeText(this.entry.translatedMarkdown);
-    new Notice(t("copied"));
+  private changeOutlineBoundary(boundary: "start" | "end", index: number): void {
+    if (!Number.isInteger(index)) return;
+    const headingCount = this.outlineHeadings().length;
+    if (headingCount === 0) return;
+    const boundedIndex = Math.max(0, Math.min(index, headingCount - 1));
+    this.outlineRange = boundary === "start"
+      ? {
+        startHeadingIndex: boundedIndex,
+        endHeadingIndex: Math.max(boundedIndex, this.outlineRange.endHeadingIndex)
+      }
+      : {
+        startHeadingIndex: Math.min(this.outlineRange.startHeadingIndex, boundedIndex),
+        endHeadingIndex: boundedIndex
+      };
+    this.entry = null;
+    this.stale = false;
+    this.partialMarkdown = "";
+    this.errorMessage = "";
+    this.render();
+  }
+
+  private notice(container: HTMLElement, message: string, kind: "warning" | "error"): HTMLElement {
+    return container.createDiv({ cls: `translate-view__notice translate-view__notice--${kind}`, text: message });
   }
 
   private async deleteCache(): Promise<void> {
@@ -486,6 +676,8 @@ export class TranslationView extends ItemView {
     const generation = this.generation;
     const nextSizer = document.createElement("div");
     nextSizer.className = "markdown-preview-sizer markdown-preview-section";
+    const currentContentHeight = currentSizer.getBoundingClientRect().height;
+    if (currentContentHeight > 0) nextSizer.style.minHeight = `${currentContentHeight}px`;
     const nextComponent = new Component();
     nextComponent.load();
     let retained = false;
@@ -501,7 +693,6 @@ export class TranslationView extends ItemView {
       this.renderComponent = nextComponent;
       this.markdownSizerEl = nextSizer;
       preview.scrollTop = scrollTop;
-      this.setupScrollSync(preview, nextComponent);
       retained = true;
     } finally {
       if (!retained) nextComponent.unload();
@@ -570,25 +761,55 @@ function visibleElement(container: HTMLElement, selector: string): HTMLElement |
     .find(element => element.getClientRects().length > 0) ?? null;
 }
 
-function markdownHeadingTexts(markdown: string): string[] {
+interface HeadingDescriptor {
+  heading: string;
+  level: number;
+  offset?: number;
+}
+
+function markdownHeadings(markdown: string): HeadingDescriptor[] {
   let inFence = false;
-  const headings: string[] = [];
+  const headings: HeadingDescriptor[] = [];
+  let offset = 0;
   for (const line of markdown.split("\n")) {
     if (/^\s*(```|~~~)/.test(line)) {
       inFence = !inFence;
+      offset += line.length + 1;
       continue;
     }
-    if (inFence) continue;
-    const match = /^\s{0,3}#{1,6}\s+(.+?)\s*#*\s*$/.exec(line);
-    if (match?.[1]) headings.push(normalizeHeadingText(match[1]));
+    if (!inFence) {
+      const match = /^\s{0,3}(#{1,6})\s+(.+?)\s*#*\s*$/.exec(line);
+      if (match?.[1] && match[2]) {
+        headings.push({ heading: match[2], level: match[1].length, offset });
+      }
+    }
+    offset += line.length + 1;
   }
   return headings;
+}
+
+function headingDescriptor(heading: HeadingCache | HeadingDescriptor): { text: string; level: number } {
+  return { text: normalizeHeadingText(heading.heading), level: heading.level };
+}
+
+function documentHeadings(container: HTMLElement, selector: string): HTMLElement[] {
+  return Array.from(container.querySelectorAll<HTMLElement>(selector))
+    .filter(heading => !heading.closest(".internal-embed, .markdown-embed, .file-embed"));
 }
 
 function visibleHeadingText(heading: HTMLElement): string {
   const livePreviewText = Array.from(heading.querySelectorAll<HTMLElement>(".cm-header:not(.cm-formatting)"))
     .at(-1)?.textContent;
   return normalizeHeadingText(livePreviewText ?? heading.textContent);
+}
+
+function visibleHeadingLevel(heading: HTMLElement): number {
+  const tagLevel = /^H([1-6])$/.exec(heading.tagName)?.[1];
+  if (tagLevel) return Number(tagLevel);
+  for (let level = 1; level <= 6; level += 1) {
+    if (heading.classList.contains(`HyperMD-header-${level}`)) return level;
+  }
+  return 0;
 }
 
 function normalizeHeadingText(text: string): string {
