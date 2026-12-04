@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { translateMarkdown } from "../src/translation-engine";
 import type { ProviderConfig, TranslationProvider } from "../src/types";
 
-const config: ProviderConfig = { id: "openai-compatible", model: "test", endpoint: "http://localhost/v1", secretId: "" };
+const config: ProviderConfig = { id: "claude-cli", model: "test", executablePath: "claude" };
 
 describe("translation engine", () => {
   it("sends a long document in one provider request", async () => {
@@ -14,12 +14,12 @@ describe("translation engine", () => {
       completedAt: Date.now()
     }));
     const provider: TranslationProvider = {
-      id: "openai-compatible",
+      id: "claude-cli",
       validateConfig: () => null,
       translate
     };
 
-    const result = await translateMarkdown(source, "Japanese", [], [], provider, config, null, () => undefined, undefined, () => true);
+    const result = await translateMarkdown(source, "Japanese", [], [], provider, config, () => undefined, undefined, () => true);
 
     expect(translate).toHaveBeenCalledOnce();
     expect(translate.mock.calls[0]?.[0].text).toHaveLength(source.length);
@@ -29,7 +29,7 @@ describe("translation engine", () => {
   it("rejects a corrupted protected placeholder without retrying", async () => {
     let calls = 0;
     const provider: TranslationProvider = {
-      id: "openai-compatible",
+      id: "claude-cli",
       validateConfig: () => null,
       translate: request => {
         calls += 1;
@@ -48,7 +48,6 @@ describe("translation engine", () => {
       [],
       provider,
       config,
-      null,
       () => undefined,
       undefined,
       () => true
@@ -59,9 +58,9 @@ describe("translation engine", () => {
   it("restores protected Markdown before emitting live output", async () => {
     const partials: string[] = [];
     const provider: TranslationProvider = {
-      id: "openai-compatible",
+      id: "claude-cli",
       validateConfig: () => null,
-      translate: (request, _config, _apiKey, options) => {
+      translate: (request, _config, options) => {
         const translated = request.text.replace("Hello", "こんにちは");
         options?.onPartial?.(translated);
         return Promise.resolve({ text: translated, model: "test", usage: {}, completedAt: Date.now() });
@@ -75,7 +74,6 @@ describe("translation engine", () => {
       [],
       provider,
       config,
-      null,
       partial => partials.push(partial),
       undefined,
       () => true
@@ -87,11 +85,11 @@ describe("translation engine", () => {
 
   it("fails without returning partial output when the request fails", async () => {
     const provider: TranslationProvider = {
-      id: "openai-compatible",
+      id: "claude-cli",
       validateConfig: () => null,
       translate: () => Promise.reject(new Error("provider failed"))
     };
-    await expect(translateMarkdown("Hello", "Japanese", [], [], provider, config, null, () => undefined, undefined, () => true))
+    await expect(translateMarkdown("Hello", "Japanese", [], [], provider, config, () => undefined, undefined, () => true))
       .rejects.toThrow("provider failed");
   });
 });

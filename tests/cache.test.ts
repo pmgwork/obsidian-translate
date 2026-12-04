@@ -4,10 +4,9 @@ import { TranslationCache, type CacheContext } from "../src/cache/cache";
 import type { ProviderConfig } from "../src/types";
 
 const provider: ProviderConfig = {
-  id: "openai",
-  model: "gpt-5-mini",
-  endpoint: "https://api.openai.com/v1/responses",
-  secretId: "must-not-be-cached"
+  id: "claude-cli",
+  model: "test-model",
+  executablePath: "claude"
 };
 
 function context(namespace: string, overrides: Partial<CacheContext> = {}): CacheContext {
@@ -33,9 +32,8 @@ describe("TranslationCache", () => {
     namespace = crypto.randomUUID();
   });
 
-  it("returns exact and stale entries without persisting secret IDs", async () => {
-    const entry = await cache.put(context(namespace), "こんにちは", { inputTokens: 3 });
-    expect(JSON.stringify(entry)).not.toContain("must-not-be-cached");
+  it("returns exact and stale entries", async () => {
+    await cache.put(context(namespace), "こんにちは", { inputTokens: 3 });
     const exact = await cache.lookup(context(namespace));
     expect(exact.exact?.translatedMarkdown).toBe("こんにちは");
     expect(exact.stale).toBeNull();

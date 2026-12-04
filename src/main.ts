@@ -1,12 +1,12 @@
-import { getLanguage, MarkdownView, Notice, Platform, Plugin, TFile, type App, type WorkspaceLeaf } from "obsidian";
+import { getLanguage, MarkdownView, Notice, Plugin, TFile, type App, type WorkspaceLeaf } from "obsidian";
 import { TranslationCache, type CacheContext } from "./cache/cache";
 import { PROMPT_VERSION, VIEW_TYPE_TRANSLATION } from "./constants";
 import { setLocale, t } from "./i18n";
 import { createProviders } from "./providers";
-import { createDefaultSettings, getEffectiveTargetLanguage, mergeSettings, normalizeConversionDictionary, parseTermsFile, type PersistedPluginData, type TranslationTerms, type TranslateViewSettings } from "./settings";
-import { TranslateViewSettingTab } from "./settings-tab";
+import { createDefaultSettings, getEffectiveTargetLanguage, mergeSettings, normalizeConversionDictionary, parseTermsFile, type LlmTranslateSettings, type PersistedPluginData, type TranslationTerms } from "./settings";
+import { LlmTranslateSettingTab } from "./settings-tab";
 import { TranslationView } from "./translation-view";
-import type { ProviderConfig, ProviderId } from "./types";
+import type { ProviderConfig } from "./types";
 import { isMarkdownPath } from "./utils/path";
 import { sha256 } from "./utils/hash";
 
@@ -17,17 +17,17 @@ interface AppWithSetting extends App {
   };
 }
 
-export default class TranslateViewPlugin extends Plugin {
-  override settings: TranslateViewSettings = createDefaultSettings();
+export default class LlmTranslatePlugin extends Plugin {
+  override settings: LlmTranslateSettings = createDefaultSettings();
   readonly cache = new TranslationCache();
   readonly providers = createProviders();
-  private settingTab: TranslateViewSettingTab | null = null;
+  private settingTab: LlmTranslateSettingTab | null = null;
 
   override async onload(): Promise<void> {
     setLocale(getLanguage());
     await this.loadSettings();
     this.registerView(VIEW_TYPE_TRANSLATION, leaf => new TranslationView(leaf, this));
-    this.settingTab = new TranslateViewSettingTab(this.app, this);
+    this.settingTab = new LlmTranslateSettingTab(this.app, this);
     this.addSettingTab(this.settingTab);
 
     this.addCommand({
@@ -112,18 +112,6 @@ export default class TranslateViewPlugin extends Plugin {
     }
   }
 
-  providerDisplayName(id: ProviderId): string {
-    const keys: Record<ProviderId, Parameters<typeof t>[0]> = {
-      openai: "providerOpenAI",
-      anthropic: "providerAnthropic",
-      gemini: "providerGemini",
-      openrouter: "providerOpenRouter",
-      xai: "providerXAI",
-      "openai-compatible": "providerCompatible"
-    };
-    return t(keys[id]);
-  }
-
   openSettings(): void {
     const app = this.app as AppWithSetting;
     app.setting.open();
@@ -132,12 +120,6 @@ export default class TranslateViewPlugin extends Plugin {
 
   refreshSettingsCacheStats(): void {
     this.settingTab?.display();
-  }
-
-  async setScrollSyncEnabled(enabled: boolean): Promise<void> {
-    this.settings.scrollSync = enabled;
-    await this.saveSettings();
-    for (const view of this.translationViews()) view.refreshScrollSync();
   }
 
   private async loadSettings(): Promise<void> {
@@ -152,7 +134,7 @@ export default class TranslateViewPlugin extends Plugin {
 
   private async openTranslation(file: TFile): Promise<void> {
     let leaf = this.app.workspace.getLeavesOfType(VIEW_TYPE_TRANSLATION)[0];
-    leaf ??= Platform.isMobile ? this.app.workspace.getLeaf("tab") : this.app.workspace.getLeaf("split", "vertical");
+    leaf ??= this.app.workspace.getLeaf("split", "vertical");
     await leaf.setViewState({ type: VIEW_TYPE_TRANSLATION, active: true, state: { sourcePath: file.path } });
     await this.app.workspace.revealLeaf(leaf);
     if (leaf.isDeferred) await leaf.loadIfDeferred();

@@ -1,7 +1,7 @@
 {
-  "name": "obsidian-translate-view",
+  "name": "obsidian-llm-translate",
   "version": "0.1.1",
-  "description": "A cached, multi-provider translation view for Obsidian.",
+  "description": "A cached CLI-based LLM translation view for Obsidian.",
   "main": "main.js",
   "type": "module",
   "scripts": {
@@ -17,9 +17,9 @@
   "keywords": [
     "obsidian",
     "translation",
-    "openai",
-    "anthropic",
-    "gemini"
+    "claude-code",
+    "codex",
+    "antigravity"
   ],
   "author": "yuto",
   "license": "MIT",

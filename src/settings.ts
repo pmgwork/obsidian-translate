@@ -1,13 +1,12 @@
 import type { ProviderConfig, ProviderId, TranslationDictionaryEntry } from "./types";
 import { DEFAULT_PROVIDER_CONFIGS } from "./constants";
 
-export interface TranslateViewSettings {
+export interface LlmTranslateSettings {
   activeProvider: ProviderId;
   targetLanguage: string;
   customTargetLanguage: string;
   conversionDictionary: string;
   cacheNamespace: string;
-  scrollSync: boolean;
   providers: Record<ProviderId, ProviderConfig>;
 }
 
@@ -17,7 +16,7 @@ export interface TranslationTerms {
 }
 
 export interface PersistedPluginData {
-  settings: TranslateViewSettings;
+  settings: LlmTranslateSettings;
 }
 
 function cloneDefaultProviders(): Record<ProviderId, ProviderConfig> {
@@ -26,19 +25,18 @@ function cloneDefaultProviders(): Record<ProviderId, ProviderConfig> {
   ) as Record<ProviderId, ProviderConfig>;
 }
 
-export function createDefaultSettings(): TranslateViewSettings {
+export function createDefaultSettings(): LlmTranslateSettings {
   return {
-    activeProvider: "openai",
+    activeProvider: "claude-cli",
     targetLanguage: "Japanese",
     customTargetLanguage: "",
     conversionDictionary: "",
     cacheNamespace: crypto.randomUUID(),
-    scrollSync: true,
     providers: cloneDefaultProviders()
   };
 }
 
-export function mergeSettings(raw: unknown): TranslateViewSettings {
+export function mergeSettings(raw: unknown): LlmTranslateSettings {
   const defaults = createDefaultSettings();
   if (!isRecord(raw)) return defaults;
   const candidate = isRecord(raw.settings) ? raw.settings : raw;
@@ -51,8 +49,7 @@ export function mergeSettings(raw: unknown): TranslateViewSettings {
       providers[id] = {
         id,
         model: stringOr(saved.model, providers[id].model),
-        endpoint: stringOr(saved.endpoint, providers[id].endpoint),
-        secretId: stringOr(saved.secretId, "")
+        executablePath: stringOr(saved.executablePath, stringOr(saved.endpoint, providers[id].executablePath))
       };
     }
   }
@@ -62,7 +59,6 @@ export function mergeSettings(raw: unknown): TranslateViewSettings {
     customTargetLanguage: stringOr(candidate.customTargetLanguage, ""),
     conversionDictionary: stringOr(candidate.conversionDictionary, ""),
     cacheNamespace: stringOr(candidate.cacheNamespace, defaults.cacheNamespace),
-    scrollSync: booleanOr(candidate.scrollSync, defaults.scrollSync),
     providers
   };
 }
@@ -102,7 +98,7 @@ function uniqueTerms(terms: string[]): string[] {
   return Array.from(new Set(terms.map(term => term.trim()).filter(term => term.length > 0)));
 }
 
-export function getEffectiveTargetLanguage(settings: TranslateViewSettings): string {
+export function getEffectiveTargetLanguage(settings: LlmTranslateSettings): string {
   if (settings.targetLanguage === "custom") {
     return settings.customTargetLanguage.trim() || "Japanese";
   }
@@ -117,15 +113,8 @@ function stringOr(value: unknown, fallback: string): string {
   return typeof value === "string" ? value : fallback;
 }
 
-function booleanOr(value: unknown, fallback: boolean): boolean {
-  return typeof value === "boolean" ? value : fallback;
-}
-
 function isProviderId(value: unknown): value is ProviderId {
-  return value === "openai"
-    || value === "anthropic"
-    || value === "gemini"
-    || value === "openrouter"
-    || value === "xai"
-    || value === "openai-compatible";
+  return value === "claude-cli"
+    || value === "codex-cli"
+    || value === "antigravity-cli";
 }

@@ -2,44 +2,37 @@ import { describe, expect, it } from "vitest";
 import { mergeSettings, parseConversionDictionary, parseTermsFile } from "../src/settings";
 
 describe("settings migration", () => {
-  it("adds first-class provider defaults to previously saved settings", () => {
+  it("removes API settings while migrating existing CLI executable paths", () => {
     const settings = mergeSettings({
-      activeProvider: "openai",
+      activeProvider: "openrouter",
       targetLanguage: "English",
+      cacheNamespace: "existing-cache",
+      conversionDictionary: '{"hello":"こんにちは"}',
       providers: {
-        openai: {
-          id: "openai",
-          model: "custom-openai-model",
-          endpoint: "https://example.com/v1/responses",
-          secretId: "saved-openai-key"
-        }
+        openrouter: { model: "old-model", endpoint: "https://example.com", secretId: "old-secret" },
+        "codex-cli": { model: "custom-model", endpoint: "/custom/codex", secretId: "unused" }
       }
     });
-
-    expect(settings.providers.openai.model).toBe("custom-openai-model");
-    expect(settings.providers.openrouter).toMatchObject({
-      id: "openrouter",
-      model: "anthropic/claude-haiku-4.5",
-      endpoint: "https://openrouter.ai/api/v1"
-    });
-    expect(settings.providers.xai).toMatchObject({
-      id: "xai",
-      model: "grok-4.5",
-      endpoint: "https://api.x.ai/v1"
-    });
-    expect(settings.scrollSync).toBe(true);
+    expect(settings.activeProvider).toBe("claude-cli");
+    expect(Object.keys(settings.providers).sort()).toEqual(["antigravity-cli", "claude-cli", "codex-cli"]);
+    expect(settings.providers["codex-cli"]).toEqual({ id: "codex-cli", model: "custom-model", executablePath: "/custom/codex" });
+    expect(settings.cacheNamespace).toBe("existing-cache");
+    expect(settings.targetLanguage).toBe("English");
+    expect(settings.conversionDictionary).toContain("こんにちは");
+    expect(JSON.stringify(settings)).not.toContain("secretId");
+    expect(JSON.stringify(settings)).not.toContain("old-model");
   });
 
-  it("preserves a disabled scroll synchronization preference", () => {
-    expect(mergeSettings({ scrollSync: false }).scrollSync).toBe(false);
+  it("discards the legacy scroll synchronization preference", () => {
+    expect(mergeSettings({ scrollSync: false })).not.toHaveProperty("scrollSync");
   });
 
-  it.each(["openrouter", "xai"] as const)("accepts %s as the active provider", activeProvider => {
+  it.each(["claude-cli", "codex-cli", "antigravity-cli"] as const)("accepts %s as the active provider", activeProvider => {
     expect(mergeSettings({ activeProvider }).activeProvider).toBe(activeProvider);
   });
 
-  it("falls back to OpenAI when removed PLaMo settings are loaded", () => {
-    expect(mergeSettings({ activeProvider: "plamo-cli" }).activeProvider).toBe("openai");
+  it("falls back to Claude CLI when removed PLaMo settings are loaded", () => {
+    expect(mergeSettings({ activeProvider: "plamo-cli" }).activeProvider).toBe("claude-cli");
   });
 
   it("parses a JSON object as a conversion dictionary", () => {

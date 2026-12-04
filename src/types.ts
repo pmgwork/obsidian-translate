@@ -1,16 +1,9 @@
-export type ProviderId =
-  | "openai"
-  | "anthropic"
-  | "gemini"
-  | "openrouter"
-  | "xai"
-  | "openai-compatible";
+export type ProviderId = "claude-cli" | "codex-cli" | "antigravity-cli";
 
 export interface ProviderConfig {
   id: ProviderId;
   model: string;
-  endpoint: string;
-  secretId: string;
+  executablePath: string;
 }
 
 export interface TranslationUsage {
@@ -43,8 +36,8 @@ export interface TranslationOptions {
 
 export interface TranslationProvider {
   readonly id: ProviderId;
-  validateConfig(config: ProviderConfig, apiKey: string | null): string | null;
-  translate(request: TranslationRequest, config: ProviderConfig, apiKey: string | null, options?: TranslationOptions): Promise<TranslationResult>;
+  validateConfig(config: ProviderConfig): string | null;
+  translate(request: TranslationRequest, config: ProviderConfig, options?: TranslationOptions): Promise<TranslationResult>;
 }
 
 export interface CacheEntry {
@@ -55,7 +48,7 @@ export interface CacheEntry {
   targetLanguage: string;
   providerId: ProviderId;
   model: string;
-  endpoint: string;
+  executablePath: string;
   promptVersion: number;
   dictionaryHash: string;
   protectedTermsHash: string;

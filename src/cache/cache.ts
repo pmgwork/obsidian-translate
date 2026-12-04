@@ -2,7 +2,7 @@ import { CACHE_MAX_BYTES, CACHE_MAX_ENTRIES } from "../constants";
 import type { CacheEntry, CacheLookup, ProviderConfig, TranslatedRange, TranslationUsage } from "../types";
 import { byteLength, sha256 } from "../utils/hash";
 
-const DATABASE_NAME = "translate-view-cache";
+const DATABASE_NAME = "llm-translate-cache";
 const DATABASE_VERSION = 1;
 const STORE_NAME = "translations";
 
@@ -61,7 +61,7 @@ export class TranslationCache {
       targetLanguage: context.targetLanguage,
       providerId: context.provider.id,
       model: context.provider.model,
-      endpoint: context.provider.endpoint,
+      executablePath: context.provider.executablePath,
       promptVersion: context.promptVersion,
       dictionaryHash: context.dictionaryHash,
       protectedTermsHash: context.protectedTermsHash,
@@ -160,12 +160,18 @@ export class TranslationCache {
   }
 }
 
+// Older CLI cache entries used the endpoint field for the executable path.
+function cachedExecutablePath(entry: CacheEntry): string | undefined {
+  const saved = entry as unknown as { executablePath?: string; endpoint?: string };
+  return saved.executablePath ?? saved.endpoint;
+}
+
 function matchesContext(entry: CacheEntry, context: CacheContext): boolean {
   return entry.sourceHash === context.sourceHash
     && entry.targetLanguage === context.targetLanguage
     && entry.providerId === context.provider.id
     && entry.model === context.provider.model
-    && entry.endpoint === context.provider.endpoint
+    && cachedExecutablePath(entry) === context.provider.executablePath
     && entry.promptVersion === context.promptVersion
     && entry.dictionaryHash === context.dictionaryHash
     && entry.protectedTermsHash === context.protectedTermsHash;
@@ -179,7 +185,7 @@ async function createEntryId(context: CacheContext): Promise<string> {
     context.targetLanguage,
     context.provider.id,
     context.provider.model,
-    context.provider.endpoint,
+    context.provider.executablePath,
     context.promptVersion,
     context.dictionaryHash,
     context.protectedTermsHash

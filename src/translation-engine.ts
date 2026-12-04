@@ -13,7 +13,6 @@ export async function translateMarkdown(
   protectedTerms: string[],
   provider: TranslationProvider,
   config: ProviderConfig,
-  apiKey: string | null,
   onPartial: (markdown: string) => void,
   signal: AbortSignal | undefined,
   isCurrent: () => boolean
@@ -27,7 +26,7 @@ export async function translateMarkdown(
       if (isCurrent()) onPartial(restorePartialMarkdown(text, protectedMarkdown));
     }
   };
-  const result = await provider.translate(request, config, apiKey, options);
+  const result = await provider.translate(request, config, options);
   if (!isCurrent()) throw new Error("Translation superseded by a newer request.");
 
   return {
